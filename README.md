@@ -1,0 +1,64 @@
+<img src="docs/griffin.svg" alt="The vbear griffin" width="256" height="256">
+
+# vbear
+
+vbear keeps the rules and skills that guide your coding agents in one place, and gives them to Claude Code and Codex in every project. You change them once, each change is a new version, and you can go back.
+
+It is free and open source. It runs only on your computer, with no account, server or tracking.
+
+## Get started
+
+vbear is tested and supported only on macOS. You need a Mac, Git, and Claude Code or Codex.
+
+```sh
+brew install griffinclark/tap/vbear
+```
+
+Then, in one of your projects:
+
+```sh
+vbear init
+```
+
+This creates your **harness**, which is your set of rules and skills, from a small starter. It registers the project and asks before it connects your agents. Open a new chat and ask:
+
+> Which vbear harness is active here?
+
+Run `vbear init` again in each of your other projects. It never replaces what is already there.
+
+## Make it yours
+
+Tell your agent what should change. In Claude Code:
+
+```text
+/vbear-harness-update always run the linter before you say a task is done
+```
+
+In Codex, type `$vbear-harness-update` instead. The agent works out whether the rule belongs to this project or to all of them, saves a new version and tells you what changed. New chats follow it.
+
+To edit the files yourself, open the editor in your browser:
+
+```sh
+vbear harness ui
+```
+
+## What it changes on your computer
+
+| Where | What | When |
+| --- | --- | --- |
+| `~/Library/Application Support/Vbear`, or `~/.local/share/vbear` on Linux | Your harness, every version of it, and your settings | Always |
+| Claude Code | A local plugin and the `/vbear-` commands. Your harness applies in every folder. | After you agree |
+| Codex | A section in `~/.codex/AGENTS.md`, skill settings and the `$vbear-` commands. Your harness applies in registered projects. | After you agree |
+| Your projects | Nothing, unless you [pin a version](docs/guide.md#pin-a-project-to-one-version) or add a project skill | When you ask |
+
+To disconnect everything, see [Remove vbear](docs/guide.md#remove-vbear).
+
+## Learn more
+
+- [Guide](docs/guide.md): everyday use, project rules, versions, backups and fixes for common problems
+- [Move a harness](docs/moving-a-harness.md) to another computer, or from an older vbear
+- [Contribute](CONTRIBUTING.md) and [report a security problem](SECURITY.md)
+
+vbear is for one person today. Sharing with a team comes later. The Linux and Windows [downloads](https://github.com/griffinclark/vbear/releases) are unsupported.
+
+[MIT license](LICENSE)

@@ -1,0 +1,18 @@
+.DS_Store
+.idea/
+.vscode/
+.env
+.env.*
+*.local
+*.test
+coverage.out
+/bin/
+/build/
+/tmp/
+
+# The built editor. BUILD.txt keeps the folder there for go:embed.
+/web/dist/*
+!/web/dist/BUILD.txt
+node_modules/
+playwright-report/
+test-results/
