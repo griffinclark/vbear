@@ -1,31 +1,47 @@
 # Release vbear
 
-1. Write `docs/releases/VERSION.md`, set the same version in `web/package.json`, and merge both to `main`.
-2. Check that continuous integration passes on `main`.
-3. Push the tag. This builds the files and attaches them to a **draft** release with your notes.
+A release is one pass: the checks pass, you say yes once, and one command publishes everywhere. You need `git`, `gh` (signed in), Go, Node 22 or newer and Python 3.
+
+1. Write `docs/releases/VERSION.md` and set the same version in `web/package.json` and `web/package-lock.json`. To set both, run `npm version VERSION --no-git-tag-version` in `web`. Merge to `main`.
+2. See what is still in the way. This only reads.
 
    ```sh
-   git tag v1.2.0 && git push origin v1.2.0
+   scripts/release.py status 1.2.1
    ```
 
-4. Read the draft on GitHub and publish it. Published versions don't change. If something is wrong, fix it in the next version.
-5. Open the Homebrew pull request. This uses your own `gh` sign-in.
+3. Publish. The command shows what changed and asks you to type the version.
 
    ```sh
-   scripts/update_homebrew.sh 1.2.0
+   scripts/release.py ship 1.2.1
    ```
 
-6. When the tap's tests pass, run its **brew pr-pull** workflow with the pull request's number and its full commit ID. This publishes the prebuilt files and merges the formula.
-7. On a computer with vbear installed, run `brew update && brew upgrade vbear`.
+Expect about 15 minutes, most of it waiting for GitHub. It works from GitHub's `main`, so work that you haven't pushed is left out. A published version doesn't change. If something is wrong, fix it in the next version.
 
-To build the same files without publishing, run `scripts/package.sh 1.2.0`. To test them in a clean Linux container, run `scripts/test_install.sh`.
+## What `ship` does
+
+First it stops if anything is in the way: old version number, no notes, no changes, or checks that haven't passed on `main`. Then it builds every file once and asks for your yes. After that:
+
+| Step | What happens | Done when |
+| --- | --- | --- |
+| tag | Pushes `vVERSION`. The **release** workflow tests that commit again, builds the files and attaches them to a draft. | The tag is on GitHub |
+| GitHub release | Downloads the draft, checks every file against `checksums.txt`, runs the program, then publishes. | The release is public |
+| Homebrew | Opens the formula's pull request in the tap, waits for its tests, then publishes the prebuilt programs. | The tap serves the new version |
+| install test | Installs from Homebrew on a clean Mac and a clean Linux computer. | That run passed |
+
+If a step fails, the command says why and stops. Fix the cause and run the same command again. It skips the steps that are done.
+
+An agent can run `ship` for you with `--approved VERSION`, once you have said yes to that exact version.
+
+## Try it without publishing
+
+`scripts/release.py check 1.2.1` builds every file and publishes nothing. `scripts/test_install.sh` tests a fresh install in a Linux container and needs Docker.
 
 ## The Mac app
 
 The app is not part of the release. It wraps the program so that the editor opens from the Dock:
 
 ```sh
-make build VERSION=1.2.0
+make build VERSION=1.2.1
 ```
 
 ```sh

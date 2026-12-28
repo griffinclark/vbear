@@ -1,0 +1,51 @@
+name: install
+
+# Installs a published version from Homebrew on clean computers. The release
+# command starts this and finds the result by the run's title.
+run-name: Install ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A published version, such as 1.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+          - os: ubuntu-24.04
+            container: ghcr.io/homebrew/brew@sha256:385b81985a7e94aaa31ae83bbe351e212b4c8869bb4d726a391979bc39a08a1c
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: Set up Homebrew in the container
+        if: runner.os == 'Linux'
+        uses: Homebrew/actions/setup-homebrew@df4b09108a1de9d6f995fe68f302b3f68bd6d2ef # main, pinned 2026-07-20
+        with:
+          brew-gh-api-token: ""
+      - name: Install the prebuilt program
+        run: |
+          brew tap griffinclark/tap
+          if brew trust --help >/dev/null 2>&1; then brew trust --formula griffinclark/tap/vbear; fi
+          brew install --force-bottle griffinclark/tap/vbear
+      - name: Check the version and try it
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          test "$(vbear version)" = "vbear $VERSION"
+          brew test griffinclark/tap/vbear
