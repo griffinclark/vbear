@@ -4,13 +4,12 @@
   --line: var(--studio-line);
   --sheet: var(--studio-paper);
   --paper: var(--studio-subtle);
-  --accent: var(--studio-ink);
   --sans: var(--studio-sans);
   --mono: var(--studio-mono);
   font: 15px/1.5 var(--sans);
   font-synthesis: none;
   color: var(--ink);
-  background: var(--sheet);
+  background: var(--studio-paper);
   -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
@@ -23,9 +22,11 @@ button:disabled { opacity: .55; cursor: default; }
 button:hover:enabled { background: var(--studio-hover); border-color: var(--studio-hover-border); }
 button.primary { color: var(--studio-on-primary); background: var(--ink); border-color: var(--ink); }
 button.primary:hover:enabled { color: var(--studio-on-primary); background: var(--studio-primary-hover); border-color: var(--studio-primary-hover); }
+button.go { color: var(--studio-on-edited); background: var(--studio-edited); border-color: var(--studio-edited); }
+button.go:hover:enabled { background: color-mix(in oklab, var(--studio-edited), #fff 12%); border-color: transparent; }
 button.text-button, button.icon-only { border-color: transparent; background: transparent; }
 button.icon-only { padding: .45rem; }
-:focus-visible, .search:focus-within, .file-drop:focus-within { outline: 2px solid var(--studio-focus); outline-offset: 2px; }
+:focus-visible, .search:focus-within, .file-drop:focus-within { outline: 3px solid var(--studio-focus); outline-offset: 2px; }
 .sr, .skip-link:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip-link:focus { position: fixed; z-index: 100; top: .5rem; left: .5rem; background: var(--studio-control); padding: .5rem; }
 a { color: inherit; text-underline-offset: .2em; }
@@ -93,7 +94,7 @@ summary { cursor: pointer; }
 .launch-command summary { display: flex; align-items: center; gap: .4rem; padding: .55rem; }
 .launch-command > div { position: absolute; right: 0; z-index: 2; width: min(330px, calc(100vw - 4rem)); padding: 1rem; border: 1px solid var(--line); border-radius: 7px; background: var(--studio-control); box-shadow: 0 8px 24px #0008; }
 
-dialog { --inset: clamp(18px, 3vw, 28px); width: min(530px, calc(100% - 2rem)); max-height: 88dvh; padding: var(--inset); overflow: auto; color: var(--ink); background: var(--studio-subtle); border: 1px solid var(--studio-control-border); border-radius: 12px; box-shadow: 0 24px 80px #000a; }
+dialog { --inset: clamp(18px, 3vw, 28px); width: min(530px, calc(100% - 2rem)); max-height: 88dvh; padding: var(--inset); overflow: auto; color: var(--ink); background: var(--studio-subtle); border: 0; border-radius: 10px; box-shadow: 0 24px 80px #000a; }
 dialog::backdrop { background: rgb(0 0 0 / 65%); }
 dialog:has(.edit-form) { width: min(790px, calc(100% - 2rem)); }
 dialog:has(.create-form) { width: min(610px, calc(100% - 2rem)); }

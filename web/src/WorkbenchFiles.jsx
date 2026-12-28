@@ -1,30 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlignLeft,
-  ArrowDown,
-  ArrowUp,
-  BookOpen,
-  Bot,
-  Box,
-  Braces,
-  ChevronDown,
-  ChevronRight,
-  Code2,
-  File,
-  Files,
-  Folder,
-  Layers,
-  Pencil,
-  Plus,
-  ScrollText,
-  Search,
-  Terminal,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, File, Plus, Trash2 } from 'lucide-react';
 import { isMap } from 'yaml';
 import { Dialog } from './Dialog';
 import { NotebookPage } from './NotebookPage';
+import { FileTools, foundFiles, PadBoard, Pads, usePadFilters } from './Pads';
+import { bestMatch, matchPad, newFileName, owningSkill, padList } from './lib/pads';
+import { topicsFor } from './lib/topics';
 import { editedBlock, normalizedText } from './lib/notebookText';
 import {
   appendBlock,
@@ -34,7 +15,6 @@ import {
   fileInfo,
   fileKinds,
   frontmatter,
-  groupOrder,
   markdownTables,
   replaceRange,
   roleFields,
@@ -47,25 +27,22 @@ import {
 } from './lib/workbenchFiles';
 import './workbench-files.css';
 
-const icons = {
-  Instructions: ScrollText,
-  Context: Layers,
-  Skills: Box,
-  Guides: BookOpen,
-  Tools: Terminal,
-  'Managed subagents': Bot,
-  Configuration: Braces,
-  'Other files': Files,
-};
 const emptyChanges = new Map();
+const noFiles = [];
 const labels = { Assignment: 'When to delegate', Handoff: 'Expected handoff' };
 
-function TextField({ label, value, onChange, lines = 1, ...props }) {
+// `named` marks a label that comes from the file, which keeps its own case.
+function TextField({ label, value, onChange, lines = 1, named = false, ...props }) {
   const shared = { value: normalizedText(value), onChange: (e) => onChange(e.target.value), ...props };
   return (
     <label className="wb-field">
-      <span>{label}</span>
-      {lines === 1 ? <input {...shared} /> : <textarea {...shared} rows={lines} />}
+      <span className={named ? 'name' : undefined}>{label}</span>
+      {lines === 1 ? (
+        <input {...shared} />
+      ) : (
+        // Where a browser cannot size the box to its text, this is a close guess.
+        <textarea {...shared} rows={Math.min(16, Math.max(lines, Math.ceil(value.length / 64)))} />
+      )}
     </label>
   );
 }
@@ -138,6 +115,8 @@ export function NewFile({ files: scopeFiles, onCreate, onClose, companion, place
       problem = 'Choose a path for this type or change Type.';
   }
   if (companion && !path.startsWith(companion + '/')) problem = 'Keep supporting files inside this skill.';
+  const nameInput = useRef(null);
+  useEffect(() => nameInput.current.focus(), []);
   function submit(event) {
     event.preventDefault();
     setAttempted(true);
@@ -185,9 +164,9 @@ export function NewFile({ files: scopeFiles, onCreate, onClose, companion, place
             </select>
           </label>
         )}
-        <TextField label="Name" value={name} onChange={setName} autoFocus required maxLength={140} />
+        <TextField label="Name" value={name} onChange={setName} ref={nameInput} required maxLength={140} />
         {kind === 'skill' && (
-          <TextField label="Description" value={description} onChange={setDescription} lines={2} required />
+          <TextField label="When to use" value={description} onChange={setDescription} lines={2} required />
         )}
         <TextField
           label="File path"
@@ -231,7 +210,7 @@ function SkillFields({ file, onChange }) {
       {fields.map(([key, field]) => (
         <TextField
           key={key}
-          label={key === 'name' ? 'Skill name' : 'Description'}
+          label={key === 'name' ? 'Skill name' : 'When to use'}
           value={field ? String(field.value ?? '') : ''}
           lines={key === 'name' ? 1 : 2}
           onChange={(value) => {
@@ -251,6 +230,20 @@ function SkillFields({ file, onChange }) {
           readOnly={!field && parsed.root && (!isMap(parsed.root) || parsed.root.has(key))}
         />
       ))}
+    </div>
+  );
+}
+
+/** The words that make an agent pick up a skill. */
+function WhenToUse({ content }) {
+  const header = frontmatter(content);
+  const fields = header ? structuredFields(header.yaml).fields : [];
+  const text = fields.find((field) => field.parts.length === 1 && field.parts[0] === 'description')?.value;
+  if (typeof text !== 'string' || !text.trim()) return null;
+  return (
+    <div className="wb-when">
+      <h3>When to use</h3>
+      <p>{text}</p>
     </div>
   );
 }
@@ -283,6 +276,7 @@ function ScalarField({ field, content, json, onChange }) {
     <div>
       <TextField
         label={label}
+        named
         value={invalid ?? shown}
         onChange={write}
         lines={shown.includes('\n') ? 3 : 1}
@@ -387,13 +381,14 @@ function TableFields({ table, content, onChange, index }) {
   const escapePipe = (value) => value.replace(/(?<!\\)\|/g, '\\|');
   return (
     <fieldset className="wb-table-fields">
-      <legend>{header.join(' / ') || 'Table ' + (index + 1)}</legend>
+      <legend className="name">{header.join(' / ') || 'Table ' + (index + 1)}</legend>
       {table.rows.slice(1, limit + 1).map((row, i) => (
         <div className="wb-table-row" key={i}>
           {row.cells.map((cell, c) => (
             <TextField
               key={c}
               label={(header[c] || 'Column ' + (c + 1)) + ' · row ' + (i + 1)}
+              named
               value={content.slice(cell.start, cell.end).replace(/\\\|/g, '|')}
               onChange={(value) => onChange(replaceRange(content, cell, escapePipe(value)))}
             />
@@ -434,6 +429,7 @@ function TableFields({ table, content, onChange, index }) {
             <TextField
               key={i}
               label={title + ' · new row'}
+              named
               value={values[i]}
               autoFocus={!i}
               onChange={(value) => setValues((old) => old.map((v, c) => (c === i ? value : v)))}
@@ -562,8 +558,14 @@ function MarkdownFields({ file, files, onChange, onOpenFile }) {
   const [section, setSection] = useState(null);
   return (
     <>
-      {file.kind === 'skill' && <SkillFields file={file} onChange={onChange} />}
-      <NotebookPage file={file} files={files} editable onChange={onChange} onOpenFile={onOpenFile} />
+      <NotebookPage
+        file={file}
+        files={files}
+        editable
+        lead={file.kind === 'skill' && <SkillFields file={file} onChange={onChange} />}
+        onChange={onChange}
+        onOpenFile={onOpenFile}
+      />
       <StepEditor content={file.content} onChange={onChange} isChecklist={file.kind === 'checklist'} />
       {section === null ? (
         <button className="wb-add" onClick={() => setSection('')}>
@@ -640,7 +642,15 @@ function FileBody({ file, files, mode, onChange, onOpenFile }) {
       />
     );
   }
-  return <NotebookPage file={file} files={files} editable={false} onOpenFile={onOpenFile} />;
+  return (
+    <NotebookPage
+      file={file}
+      files={files}
+      editable={false}
+      lead={file.kind === 'skill' && <WhenToUse content={file.content} />}
+      onOpenFile={onOpenFile}
+    />
+  );
 }
 
 function useWorkbenchFiles(release, changes, loadFile, path, describe) {
@@ -703,179 +713,12 @@ function useWorkbenchFiles(release, changes, loadFile, path, describe) {
   };
 }
 
-function LeafTitle({ children, replacedBy }) {
-  if (!replacedBy) return <span>{children}</span>;
-  return (
-    <span>
-      <s>{children}</s>
-      <small>Replaced by {replacedBy}</small>
-    </span>
-  );
-}
-
-// `flat` lists files without type headings, for a source that has only a few.
-export function FileSelector({
-  flat = false,
-  entries,
-  selected,
-  onSelect,
-  changes,
-  query,
-  openGroups,
-  toggleGroup,
-  openPackages,
-  togglePackage,
-  editable,
-  onNew,
-}) {
-  const { packages, groups } = useMemo(() => {
-    const packages = new Map(
-      entries.filter((f) => f.kind === 'skill').map((f) => [f.path.slice(0, -'/SKILL.md'.length), []])
-    );
-    const groups = new Map(groupOrder.map((g) => [g, []]));
-    for (const f of entries) {
-      let parent = f.path;
-      do {
-        const at = parent.lastIndexOf('/');
-        if (at < 0) {
-          parent = '';
-          break;
-        }
-        parent = parent.slice(0, at);
-      } while (!packages.has(parent));
-      if (parent && f.kind !== 'skill') packages.get(parent).push(f);
-      else groups.get(f.group).push(f);
-    }
-    for (const list of [...groups.values(), ...packages.values()])
-      list.sort((a, b) => a.title.localeCompare(b.title) || a.path.localeCompare(b.path));
-    return { packages, groups };
-  }, [entries]);
-  function leaf(file) {
-    return (
-      <button
-        type="button"
-        key={file.path}
-        className={'wb-leaf' + (file.path === selected ? ' selected' : '')}
-        aria-current={file.path === selected ? 'page' : undefined}
-        title={file.path}
-        onClick={() => onSelect(file.path)}
-      >
-        <LeafTitle replacedBy={file.replaced_by}>{file.title}</LeafTitle>
-        {changes.has(file.path) && <span className="wb-dot" aria-label="Unpublished change" />}
-      </button>
-    );
-  }
-  function items(files) {
-    return (
-      <ul className="wb-items">
-        {files.map((file) => {
-          if (file.kind !== 'skill') return <li key={file.path}>{leaf(file)}</li>;
-          const root = file.path.slice(0, -'/SKILL.md'.length);
-          const children = packages.get(root),
-            show = openPackages.has(root);
-          return (
-            <li key={file.path}>
-              <div className="wb-package">
-                {leaf(file)}
-                {children.length > 0 && (
-                  <button
-                    type="button"
-                    className="wb-disclosure"
-                    aria-label={'Supporting files for ' + file.title}
-                    aria-expanded={show}
-                    onClick={() => togglePackage(root)}
-                  >
-                    {show ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  </button>
-                )}
-              </div>
-              {show && children.length > 0 && (
-                <ul className="wb-children">
-                  {children.map((f) => (
-                    <li key={f.path}>
-                      <button
-                        type="button"
-                        className="wb-leaf"
-                        aria-current={f.path === selected ? 'page' : undefined}
-                        title={f.path}
-                        onClick={() => onSelect(f.path)}
-                      >
-                        <LeafTitle replacedBy={f.replaced_by}>{f.path.slice(root.length + 1)}</LeafTitle>
-                        {changes.has(f.path) && (
-                          <span className="wb-dot" aria-label="Unpublished change" />
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    );
-  }
-  if (query.trim()) {
-    const term = query.trim().toLowerCase();
-    const filtered = entries.filter((file) =>
-      [file.path, file.title, file.content].some((text) => text?.toLowerCase().includes(term))
-    );
-    return (
-      <div className="wb-results">
-        {filtered.length ? (
-          filtered.map((f) => (
-            <button
-              type="button"
-              key={f.path}
-              className="wb-result"
-              aria-current={f.path === selected ? 'page' : undefined}
-              onClick={() => onSelect(f.path)}
-            >
-              <b>{f.title}</b>
-              <small>{f.path}</small>
-            </button>
-          ))
-        ) : (
-          <p>No matching files.</p>
-        )}
-      </div>
-    );
-  }
-  if (flat) return items(groupOrder.flatMap((group) => groups.get(group)));
-  return (
-    <div className="wb-groups">
-      {groupOrder
-        .filter((group) => groups.get(group).length)
-        .map((group) => {
-          const Icon = icons[group],
-            expanded = openGroups.has(group);
-          return (
-            <div key={group}>
-              <button
-                type="button"
-                className="wb-group"
-                aria-expanded={expanded}
-                onClick={() => toggleGroup(group)}
-              >
-                <Icon size={16} />
-                <b>{group}</b>
-                {!expanded && groups.get(group).some((file) => file.replaced_by) && (
-                  <small>{groups.get(group).filter((file) => file.replaced_by).length} replaced</small>
-                )}
-                {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              </button>
-              {expanded && items(groups.get(group))}
-            </div>
-          );
-        })}
-      {editable && !entries.length && (
-        <button type="button" className="wb-add" onClick={onNew}>
-          <Plus size={14} />
-          Create the first file
-        </button>
-      )}
-    </div>
-  );
+/** Moves to the open file. In a short window the whole page scrolls, so its top can be far above. */
+export function showReader(reader) {
+  if (!reader) return;
+  reader.focus({ preventScroll: true });
+  reader.querySelector('.wb-page')?.scrollTo?.(0, 0);
+  if (reader.getBoundingClientRect().top < 0) reader.scrollIntoView?.();
 }
 
 export function WorkbenchFiles({
@@ -888,14 +731,22 @@ export function WorkbenchFiles({
   onSelectFile,
   readOnlyNote,
   loadFile,
-  // A page with its own file list shows only the reader. `linkFiles` are files
+  // A page with its own pads shows only the reader. `linkFiles` are files
   // outside this release that its links can open.
   contents = true,
   onFind,
+  onBack,
   onNew,
   onCreateFile = onSelectFile,
   describeFile = fileInfo,
   linkFiles,
+  // Topics by path and the text to search, for a release that lists its files without text.
+  about,
+  // The changes under review, if any. Only their pads stay lit and the review
+  // takes the reader's place. Opening a pad leaves the review.
+  reviewing,
+  onLeaveReview,
+  busy = false,
   reach,
   actions,
 }) {
@@ -904,40 +755,67 @@ export function WorkbenchFiles({
     (release?.files.some((f) => f.path === 'AGENTS.md') ? 'AGENTS.md' : release?.files[0]?.path) ||
     '';
   const [path, setPath] = useState(defaultPath);
-  const [query, setQuery] = useState('');
   const [mode, setMode] = useState('page');
-  const [mobileFiles, setMobileFiles] = useState(false);
+  // A phone has room for the pads or for one file.
+  const [showing, setShowing] = useState(Boolean(initialPath));
   const [create, setCreate] = useState(null);
-  const [openGroups, setOpenGroups] = useState(() => new Set(['Instructions']));
-  const [openPackages, setOpenPackages] = useState(new Set());
+  const filters = usePadFilters();
   const reader = useRef(null),
     finder = useRef(null);
+  const draft = changes || emptyChanges;
   const { entries, original, loading, error, retry } = useWorkbenchFiles(
     release,
-    changes || emptyChanges,
+    draft,
     loadFile,
     path,
     describeFile
   );
-  const draft = changes || emptyChanges;
+  const records = release?.files || noFiles;
   const file = entries.find((f) => f.path === path);
   const permission = editable && (!original || !canEditFile || canEditFile(path));
   const ready = file && typeof file.content === 'string';
   const kind = file && fileKinds[file.kind][0];
-  const selectedGroup = file?.group,
-    selectedPath = file?.path;
+  // Titles and colors come from the saved files, so an edit never moves a pad.
+  const saved = useMemo(() => (contents ? records.map(describeFile) : noFiles), [contents, records, describeFile]);
+  const pads = useMemo(() => {
+    const known = new Set(saved.map((item) => item.path));
+    const added = contents ? [...draft].filter(([item]) => !known.has(item)) : [];
+    return padList([
+      ...saved,
+      ...added.map(([item, content]) => ({ ...describeFile({ path: item, content }), sortTitle: newFileName(item) })),
+    ]);
+  }, [contents, saved, draft, describeFile]);
+  const topics = useMemo(() => about?.topics || topicsFor(saved), [about, saved]);
+  const matches = useMemo(() => {
+    if (!filters.active) return null;
+    const texts = new Map(entries.map((item) => [item.path, item.content]));
+    const found = pads.map((pad) => [pad, matchPad(pad, filters, topics, (item) => texts.get(item.path) ?? about?.textOf(item))]);
+    return new Map(found.filter(([, match]) => match));
+  }, [pads, topics, about, entries, filters.query, filters.topic, filters.type]);
+  const best = matches && filters.query.trim() ? bestMatch(pads, matches) : undefined;
+  function padState(pad) {
+    if (reviewing) {
+      const own = reviewing.has(pad.file.path);
+      const part = own ? undefined : pad.parts.find((item) => reviewing.has(item.path));
+      return { lit: own || Boolean(part), skip: !own && !part, part };
+    }
+    const match = matches?.get(pad);
+    return {
+      lit: !matches || Boolean(match),
+      skip: Boolean(matches) && !match,
+      best: pad === best,
+      part: match?.part,
+    };
+  }
   const owner = useMemo(() => {
-    if (!selectedPath?.startsWith('skills/')) return '';
-    const owners = entries.filter(
-      (f) => f.kind === 'skill' && selectedPath.startsWith(f.path.slice(0, -'SKILL.md'.length))
+    const pad = pads.find((item) => item.parts.some((part) => part.path === path));
+    if (pad) return pad.file;
+    // A page with its own pads still leads back from a supporting file.
+    const folders = new Map(
+      entries.filter((item) => item.kind === 'skill').map((item) => [item.path.slice(0, -'/SKILL.md'.length), item])
     );
-    return owners.sort((a, b) => b.path.length - a.path.length)[0]?.path.slice(0, -'/SKILL.md'.length) || '';
-  }, [selectedPath, entries]);
-  useEffect(() => {
-    if (!selectedGroup) return;
-    setOpenGroups((old) => new Set(old).add(owner ? 'Skills' : selectedGroup));
-    if (owner) setOpenPackages((old) => new Set(old).add(owner));
-  }, [owner, selectedGroup, selectedPath]);
+    return file?.kind === 'skill' ? undefined : folders.get(owningSkill(path, folders));
+  }, [pads, entries, path, file?.kind]);
   useEffect(() => {
     if (!path && entries.length)
       setPath(entries.find((item) => item.path === 'AGENTS.md')?.path || entries[0].path);
@@ -949,43 +827,48 @@ export function WorkbenchFiles({
     if (initialPath && initialPath !== path) {
       setPath(initialPath);
       setMode('page');
-      setMobileFiles(false);
     }
   }, [initialPath, path]);
+  const focusReader = () => requestAnimationFrame(() => showReader(reader.current));
   function open(next, nextMode = 'page', select = onSelectFile) {
     setPath(next);
     setMode(nextMode);
-    setMobileFiles(false);
-    setQuery('');
+    setShowing(true);
+    if (reviewing) onLeaveReview?.();
     select?.(next);
-    requestAnimationFrame(() => {
-      reader.current?.focus({ preventScroll: true });
-      reader.current?.scrollTo?.(0, 0);
-    });
+    focusReader();
   }
+  const inReview = Boolean(reviewing);
+  const wasInReview = useRef(inReview);
+  useEffect(() => {
+    if (wasInReview.current && !inReview)
+      requestAnimationFrame(() => {
+        reader.current?.focus({ preventScroll: true });
+        // On a phone the pads may have the screen instead.
+        if (document.activeElement !== reader.current) document.querySelector('.pad[aria-current]')?.focus();
+      });
+    wasInReview.current = inReview;
+  }, [inReview]);
   function find() {
     if (onFind) return onFind();
-    setMobileFiles(true);
+    setShowing(false);
     requestAnimationFrame(() => finder.current?.focus());
   }
+  const latestFind = useRef(find);
+  latestFind.current = inReview ? null : find;
   useEffect(() => {
     function keys(e) {
       if (document.querySelector('dialog[open]')) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        find();
+        latestFind.current?.();
       }
     }
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
   }, []);
-  function toggle(set, key) {
-    set((old) => {
-      const next = new Set(old);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  function openFirst() {
+    if (best) open((matches.get(best).part || best.file).path);
   }
   const change = permission && onChange ? (text) => onChange(path, text, original) : undefined;
   const note = typeof readOnlyNote === 'function' ? readOnlyNote(path) : readOnlyNote;
@@ -993,6 +876,7 @@ export function WorkbenchFiles({
     original?.source && ['primary', 'pinned'].includes(original.source) && canEditFile && !permission;
   const validation =
     ready && draft.has(path) ? validateWorkbenchFile(path, file.content, original?.content) : '';
+  const runnable = ready && (file.kind === 'tool' || file.kind === 'hook') && file.executable;
   const newFile = create && (
     <NewFile
       files={entries}
@@ -1006,120 +890,136 @@ export function WorkbenchFiles({
     />
   );
   const readerView = (
-    <section ref={reader} className="wb-reader" aria-label="File editor" tabIndex={-1}>
-      <button className="wb-mobile-contents" onClick={find}>
-        <Folder size={14} />
-        Contents
-      </button>
-      {!file ? (
-        <div className="wb-empty">
-          <File size={23} />
-          <h2>{path ? 'File unavailable' : 'No files yet'}</h2>
-          <p>{path ? 'Choose another file from Contents.' : 'Create the first file in this scope.'}</p>
-          {editable && (
-            <button onClick={() => (onNew ? onNew() : setCreate({}))}>
-              <Plus size={14} />
-              New file
+    <section
+      ref={reader}
+      className="wb-screen wb-reader"
+      aria-label="File editor"
+      tabIndex={-1}
+      hidden={inReview}
+    >
+      <div className="wb-bar">
+        <button
+          type="button"
+          className="wb-back"
+          onClick={() => {
+            if (onBack) return onBack();
+            setShowing(false);
+            requestAnimationFrame(() => document.querySelector('.pad[aria-current]')?.focus());
+          }}
+        >
+          <ChevronLeft size={16} />
+          Back to files
+        </button>
+        {file && <code>{file.path}</code>}
+        {ready && (
+          <div className="wb-modes" role="group" aria-label="File view">
+            <button type="button" aria-pressed={mode !== 'source'} onClick={() => setMode('page')}>
+              Page
             </button>
-          )}
-        </div>
-      ) : (
-        <div className="wb-sheet">
-          <div className="wb-toolbar">
-            <code>{file.path}</code>
-            {ready && (
-              <div className="wb-modes" role="group" aria-label="File view">
-                <button type="button" aria-pressed={mode !== 'source'} onClick={() => setMode('page')}>
-                  <AlignLeft size={14} />
-                  Page
-                </button>
-                <button type="button" aria-pressed={mode === 'source'} onClick={() => setMode('source')}>
-                  <Code2 size={14} />
-                  Source
-                </button>
-              </div>
+            <button type="button" aria-pressed={mode === 'source'} onClick={() => setMode('source')}>
+              Source
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="wb-page" tabIndex={-1}>
+        {!file ? (
+          <div className="wb-empty">
+            <File size={23} />
+            <h2>{path ? 'File unavailable' : 'No files yet'}</h2>
+            <p>{path ? 'Choose another file.' : 'Create the first file in this scope.'}</p>
+            {editable && (
+              <button type="button" className="wb-key" onClick={() => (onNew ? onNew() : setCreate({}))}>
+                <Plus size={16} />
+                New file
+              </button>
             )}
           </div>
-          {error ? (
-            <p role="alert" className="wb-error">
-              {error} <button onClick={retry}>Retry file</button>
-            </p>
-          ) : loading ? (
-            <p role="status">Opening file…</p>
-          ) : (
-            ready && (
-              <>
-                <div className="wb-kindline">
-                  <span>
-                    {kind}
-                    {(file.kind === 'tool' || file.kind === 'hook') && file.executable
-                      ? ' · Executable'
-                      : ''}
-                    {reach ? ' · ' + reach : ''}
-                  </span>
-                  {permission && mode === 'page' && (
-                    <button type="button" onClick={() => setMode('edit')}>
-                      <Pencil size={14} />
-                      Edit {kind.toLowerCase()}
-                    </button>
-                  )}
-                  {mode === 'edit' && (
-                    <button type="button" onClick={() => setMode('page')}>
-                      Done editing
-                    </button>
-                  )}
-                  {actions}
-                </div>
-                {(note || inherited) && (
-                  <p className="wb-note">
-                    {note ||
-                      (original.source === 'pinned'
-                        ? 'Inherited from the pinned release.'
-                        : 'Inherited from your primary harness.')}
-                  </p>
-                )}
-                {validation && (
-                  <p className="wb-error" role="status">
-                    {validation}
-                  </p>
-                )}
-                <div className="wb-body">
-                  <FileBody
-                    key={file.path}
-                    file={file}
-                    files={linkFiles ? [...entries, ...linkFiles] : entries}
-                    mode={permission ? mode : mode === 'source' ? 'source' : 'page'}
-                    onChange={change}
-                    onOpenFile={(p) => open(p)}
-                  />
-                </div>
-                {file.kind === 'skill' && (
-                  <div className="wb-companions">
-                    <h3>Supporting files</h3>
-                    {entries
-                      .filter(
-                        (f) => f.path !== path && f.path.startsWith(path.slice(0, -'SKILL.md'.length))
-                      )
-                      .map((f) => (
-                        <button key={f.path} type="button" onClick={() => open(f.path)}>
-                          <File size={13} />
-                          {f.path.slice(path.lastIndexOf('/') + 1)}
-                        </button>
-                      ))}
-                    {permission && (
-                      <button
-                        type="button"
-                        onClick={() => setCreate({ companion: path.slice(0, -'/SKILL.md'.length) })}
-                      >
-                        <Plus size={13} />
-                        Add supporting file
+        ) : error ? (
+          <p role="alert" className="wb-error">
+            {error} <button onClick={retry}>Retry file</button>
+          </p>
+        ) : loading ? (
+          <p role="status">Opening file…</p>
+        ) : (
+          ready && (
+            <>
+              {owner && (
+                <p className="wb-owner">
+                  Part of{' '}
+                  <button type="button" onClick={() => open(owner.path)}>
+                    <span className="name">{owner.title}</span>
+                  </button>
+                </p>
+              )}
+              {(note || inherited) && (
+                <p className="wb-note">
+                  {note ||
+                    (original.source === 'pinned'
+                      ? 'Inherited from the pinned release.'
+                      : 'Inherited from your primary harness.')}
+                </p>
+              )}
+              {validation && (
+                <p className="wb-error" role="status">
+                  {validation}
+                </p>
+              )}
+              <div className="wb-body">
+                <FileBody
+                  key={file.path}
+                  file={file}
+                  files={linkFiles ? [...entries, ...linkFiles] : entries}
+                  mode={permission ? mode : mode === 'source' ? 'source' : 'page'}
+                  onChange={change}
+                  onOpenFile={(p) => open(p)}
+                />
+              </div>
+              {file.kind === 'skill' && (
+                <div className="wb-companions">
+                  <h3>Supporting files</h3>
+                  {entries
+                    .filter((f) => f.path !== path && f.path.startsWith(path.slice(0, -'SKILL.md'.length)))
+                    .map((f) => (
+                      <button key={f.path} type="button" onClick={() => open(f.path)}>
+                        <span className="name">{f.path.slice(path.lastIndexOf('/') + 1)}</span>
+                        {draft.has(f.path) && <small>Edited</small>}
                       </button>
-                    )}
-                  </div>
-                )}
-              </>
-            )
+                    ))}
+                  {permission && (
+                    <button
+                      type="button"
+                      onClick={() => setCreate({ companion: path.slice(0, -'/SKILL.md'.length) })}
+                    >
+                      <Plus size={14} />
+                      Add supporting file
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )
+        )}
+      </div>
+      {ready && !loading && !error && (permission || reach || actions || runnable) && (
+        <div className="wb-foot">
+          {permission && mode !== 'source' && (
+            <button
+              type="button"
+              className="wb-key"
+              onClick={() => {
+                setMode(mode === 'edit' ? 'page' : 'edit');
+                // The next Tab goes to the first field, not past all of them.
+                if (mode !== 'edit') reader.current.querySelector('.wb-page').focus({ preventScroll: true });
+              }}
+            >
+              {mode === 'edit' ? 'Done editing' : 'Edit ' + kind.toLowerCase()}
+            </button>
           )}
+          {(reach || runnable) && (
+            <span className="wb-reach">{[kind, runnable && 'Executable', reach].filter(Boolean).join(' · ')}</span>
+          )}
+          {actions}
         </div>
       )}
     </section>
@@ -1131,48 +1031,41 @@ export function WorkbenchFiles({
         {newFile}
       </>
     );
+  const count = matches?.size ?? 0;
   return (
-    <div className={'wb-files' + (mobileFiles ? ' wb-files-open' : '')}>
-      <aside className="wb-sidebar" aria-label="Harness contents">
-        <div className="wb-sidehead">
-          <h2>Contents</h2>
-          {editable && (
-            <button type="button" aria-label="New file" title="New file" onClick={() => setCreate({})}>
-              <Plus size={16} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="wb-mobile-close"
-            aria-label="Back to document"
-            onClick={() => setMobileFiles(false)}
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <label className="wb-find">
-          <Search size={15} />
-          <input
-            ref={finder}
-            aria-label="Find a file"
-            placeholder="Find a file"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+    <div className={'wb-files' + (showing ? ' wb-files-open' : '')}>
+      <FileTools
+        label="Find a file"
+        filters={filters}
+        finder={finder}
+        onFirst={openFirst}
+        onNew={editable ? () => setCreate({}) : undefined}
+        hidden={inReview}
+        reading={showing}
+      />
+      <aside className="wb-side" aria-label="Harness contents">
+        <h2 className="sr">Contents</h2>
+        <button type="button" className="wb-skip" onClick={focusReader}>
+          Skip to the open file
+        </button>
+        <PadBoard
+          filters={filters}
+          types={new Set(pads.map((pad) => pad.file.group))}
+          status={foundFiles(count, matches && !count, about?.reading)}
+          current={path}
+          quiet={inReview}
+        >
+          <Pads
+            pads={pads}
+            about={topics}
+            stateOf={padState}
+            isChanged={(item) => draft.has(item)}
+            isNew={(item) => !records.some((record) => record.path === item)}
+            selected={inReview ? '' : path}
+            disabled={busy}
+            onSelect={(next) => open(next)}
           />
-        </label>
-        <FileSelector
-          entries={entries}
-          selected={path}
-          changes={draft}
-          query={query}
-          openGroups={openGroups}
-          toggleGroup={(v) => toggle(setOpenGroups, v)}
-          openPackages={openPackages}
-          togglePackage={(v) => toggle(setOpenPackages, v)}
-          onSelect={(p) => open(p)}
-          editable={editable}
-          onNew={() => setCreate({})}
-        />
+        </PadBoard>
       </aside>
       {readerView}
       {newFile}

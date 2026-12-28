@@ -55,8 +55,8 @@ test('publish a first rule and install its exact release in a fresh checkout', a
     await page.getByRole('button', { name: 'Edit instructions' }).click();
     await page.getByText('Check spelling in every change.', { exact: true }).click();
     await page.getByRole('textbox', { name: 'Paragraph' }).fill('My unpublished revision.');
-    await page.getByRole('button', { name: /Review changes/ }).click();
-    const review = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'Review 1 edited file' }).click();
+    const review = page.locator('.wb-review');
     await review.getByRole('button', { name: /Discard draft/ }).click();
     await expect(review.getByRole('heading', { name: 'Discard draft?' })).toBeVisible();
     await review.getByRole('button', { name: 'Keep draft' }).click();
@@ -67,7 +67,7 @@ test('publish a first rule and install its exact release in a fresh checkout', a
     await options(page, 'Use in my repository');
     await page.getByLabel('Repository path').fill(repo);
     await page.getByRole('button', { name: 'Install release' }).click();
-    await expect(page.getByRole('status')).toContainText('Installed harness');
+    await expect(page.getByRole('status').filter({ hasText: 'Installed harness' })).toBeVisible();
     await page.getByRole('button', { name: 'Verify', exact: true }).click();
     await page.getByRole('button', { name: 'Verify files' }).click();
     await expect(page.getByRole('status')).toContainText('Verified installed harness in ' + await realpath(repo));
@@ -105,7 +105,7 @@ test('use a release through the browser, real CLI server and repository filesyst
     await page.getByLabel('Release file').setInputFiles(input);
     await page.getByRole('dialog').getByRole('button', { name: 'Import release' }).click();
     await expect(page.getByRole('heading', { name: 'Contents', exact:true })).toBeVisible();
-    await page.getByRole('button', { name: 'Dismiss message' }).click();
+    await expect(page.getByText('Release published.')).toBeVisible();
     await expect(page.getByRole('region', { name: 'File editor' }).getByText('AGENTS.md', { exact: true })).toBeVisible();
     const folder = process.env.VBEAR_TEST_SCREENSHOTS || info.outputDir;
     await mkdir(folder, { recursive: true });
@@ -113,7 +113,7 @@ test('use a release through the browser, real CLI server and repository filesyst
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
     try {
       await mobile.goto(launch);
-        await expect(mobile.getByRole('region', { name: 'File editor' }).getByText('AGENTS.md', { exact: true })).toBeVisible();
+      await expect(mobile.getByRole('button', { name: 'Agent instructions' })).toBeVisible();
       await mobile.evaluate(() => document.fonts.ready);
       await mobile.screenshot({ path: join(folder, 'library-mobile.png') });
     } finally {
@@ -153,8 +153,8 @@ test('use a release through the browser, real CLI server and repository filesyst
     await page.getByRole('textbox', { name: 'File source' }).fill(changed);
     await options(page, 'Version history');
     await scope(page, 'Primary harness');
-    await page.getByRole('button', { name: /Review changes/ }).click();
-    const review = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'Review 2 edited files' }).click();
+    const review = page.getByRole('region', { name: 'Review changes' });
     for (const changedPath of changes.keys()) {
       await expect(review.getByText(changedPath, { exact: true })).toBeVisible();
     }
@@ -176,7 +176,7 @@ test('use a release through the browser, real CLI server and repository filesyst
     await page.getByRole('button', { name: 'Install in repository' }).click();
     await page.getByLabel('Repository path').fill(repo);
     await page.getByRole('button', { name: 'Install release' }).click();
-    await expect(page.getByRole('status')).toContainText('Installed harness');
+    await expect(page.getByRole('status').filter({ hasText: 'Installed harness' })).toBeVisible();
     expect(await readFile(join(repo, '.agent-harness', path), 'utf8')).toBe(changed);
     expect(await readFile(join(repo, 'AGENTS.md'), 'utf8')).toContain(projectRule);
     await page.getByRole('button', { name: 'Verify', exact: true }).click();
@@ -280,7 +280,7 @@ test('scope a new skill to one checkout and reopen both repositories with the sa
     await expect(page.getByRole('button', { name: 'Open in primary harness' })).toBeVisible();
     await contents(page);
     await page.getByLabel('Find a file').fill(file);
-    await expect(page.getByText('No matching files.')).toBeVisible();
+    await expect(page.getByText('No files match')).toBeVisible();
     await expect(stat(join(repos[1], relative))).rejects.toThrow();
     await expect(stat(join(repos[1], '.harness/extensions', role))).rejects.toThrow();
     // Launch Studio from the second registered checkout in a fresh session.

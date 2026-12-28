@@ -1,16 +1,54 @@
 .workbench {
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
   background: var(--studio-paper);
   color: var(--ink);
 }
+.workbench > main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  outline: 0;
+}
+/* Pads and the open file scroll on their own. A short window scrolls as one page. */
+@media (min-height: 560px) {
+  .workbench-fixed {
+    height: 100dvh;
+  }
+}
+@media (max-height: 559px) {
+  .workbench-fixed .wb-board {
+    height: auto;
+  }
+}
+/* The interface is set in lowercase. Names, paths and file text keep their own case. */
+.workbench :is(button, h1, h2, h3, legend, summary),
+.wb-find,
+.wb-field > span,
+.wb-reach,
+.wb-owner,
+.field > span,
+.layer-caption,
+.layer-suggested,
+.layer-always {
+  text-transform: lowercase;
+}
+.workbench :is(.name, .doc-title, .prose, .records, .skill-source, .pad-title, code),
+.workbench :is(.prose, .notebook-insert) button:not(.notebook-add),
+.workbench .prose :is(h1, h2, h3, summary),
+.workbench :is(input, textarea, select) {
+  text-transform: none;
+}
 .workbench-head {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 1rem;
-  min-height: 60px;
-  padding: 10px clamp(14px, 2vw, 34px);
-  background: var(--studio-rail);
-  border-bottom: 1px solid var(--line);
+  gap: 20px;
+  min-height: 76px;
+  padding: 14px 24px;
 }
 .workbench-head h1 {
   margin: 0;
@@ -18,31 +56,46 @@
   font: inherit;
 }
 .workbench-head .brand {
-  font-size: 1.28rem;
-  letter-spacing: -0.065em;
+  font-size: 20px;
 }
-.workbench-divider {
-  height: 22px;
-  border-left: 1px solid var(--line);
+.workbench-tools {
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 .workbench-actions {
-  margin-left: auto;
   display: flex;
-  gap: 0.55rem;
+  gap: 14px;
   align-items: center;
 }
-.workbench .scope-button {
-  background: transparent;
-  border-color: transparent;
-  font-size: 0.94rem;
+.workbench-head :is(.scope-button, .workbench-options, .wb-new) {
+  min-height: 44px;
   max-width: 100%;
-  padding: 0.35rem;
-}
-.scope-button span {
-  overflow: hidden;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 400;
   white-space: nowrap;
+}
+.workbench-head :is(.scope-button, .workbench-options, .wb-new):hover:enabled {
+  background: var(--studio-hover);
+}
+.wb-said {
+  max-width: 260px;
+  color: var(--studio-success);
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+/* Always in the page, so that a screen reader reads what appears in it. */
+.wb-said:empty {
+  position: absolute;
+}
+.scope-button > span {
+  overflow: hidden;
   text-overflow: ellipsis;
-  max-width: min(42vw, 520px);
+  max-width: min(42vw, 320px);
 }
 .scope-choices,
 .workbench-menu {
@@ -77,14 +130,14 @@
 .bench-body,
 .bench-empty {
   padding: clamp(20px, 4vw, 60px);
-  max-width: 1100px;
+  width: min(100%, 1100px);
   margin: 0 auto;
 }
 .bench-body h2 {
   letter-spacing: -0.045em;
 }
 .workbench .message {
-  margin: 10px 16px;
+  margin: 0 24px 14px;
 }
 .edition-caption,
 .extension-actions {
@@ -92,8 +145,7 @@
   gap: 0.65rem;
   align-items: center;
   flex-wrap: wrap;
-  padding: 8px clamp(14px, 2vw, 34px);
-  border-bottom: 1px solid var(--line);
+  padding: 0 24px 12px;
   color: var(--dim);
   font-size: 0.84rem;
 }
@@ -113,6 +165,7 @@
   margin-bottom: 0.45rem;
 }
 .adopt-version input {
+  accent-color: var(--ink);
   width: 16px;
   height: 16px;
 }
@@ -125,32 +178,73 @@
 .workbench select {
   max-width: 100%;
 }
-@media (max-width: 560px) {
+@media (max-width: 760px) {
   .workbench-head {
-    gap: 0.35rem;
-    padding: 8px;
-    min-height: 51px;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    padding: 8px 14px 12px;
+    min-height: 0;
+  }
+  .workbench-head h1 {
+    flex: 1;
   }
   .workbench-head .brand {
     font-size: 0;
   }
-  .workbench-divider {
+  .workbench-head :is(.scope-button, .workbench-options, .wb-new) {
+    font-size: 14px;
+  }
+  .workbench-tools,
+  .workbench-actions {
+    display: contents;
+  }
+  .workbench-actions :is(.wb-go, .wb-said:not(:empty)) {
+    order: 6;
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  .scope-button > svg:first-child {
     display: none;
   }
-  .workbench-actions {
-    gap: 0.2rem;
+  .scope-button > span {
+    max-width: 38vw;
   }
-  .workbench-actions button {
-    font-size: 0.76rem;
+  .extension-actions,
+  .edition-caption {
+    padding-inline: 14px;
   }
-  .workbench-head .scope-button {
-    font-size: 0.83rem;
-    gap: 0.25rem;
-  }
-  .scope-button span {
-    max-width: 36vw;
+  .workbench .message {
+    margin-inline: 14px;
   }
   .bench-body {
     padding: 20px 14px;
+  }
+}
+/* On a phone the way to the review sits at the bottom, over the row of keys, so
+   it can appear while someone types without pushing the text down. */
+@media (max-width: 760px) and (min-height: 560px) {
+  .workbench-actions .wb-go {
+    position: fixed;
+    z-index: 2;
+    right: 37px;
+    bottom: 35px;
+    width: calc(52vw - 37px);
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 14px;
+  }
+  .workbench-actions .wb-said:not(:empty) {
+    position: fixed;
+    z-index: 3;
+    inset: auto 0 0;
+    padding: 10px 18px 12px;
+    background: var(--studio-paper);
+    pointer-events: none;
+  }
+  .workbench-head:has(.wb-go) + main .wb-foot {
+    padding-right: calc(52vw - 37px + 28px);
+  }
+  .workbench-head:has(.wb-go) + main :is(.wb-side, .wb-reader:not(:has(.wb-foot))) {
+    padding-bottom: 78px;
   }
 }

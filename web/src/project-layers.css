@@ -1,138 +1,101 @@
+/* A project's layers, in the order agents follow them. Each one holds its own pads. */
 .wb-layered {
-  grid-template-columns: 318px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  row-gap: 0;
 }
 .layer-caption {
-  margin: 16px 4px 4px;
-  font-size: 12px;
-  color: var(--wb-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 6px;
+  font-size: 13px;
 }
-.wb-groups.layers {
-  list-style: none;
+.layer-caption :is(h2, p) {
+  margin: 0;
+  font-size: inherit;
+  line-height: 1.4;
+}
+.layer-caption h2 {
+  font-weight: 500;
+}
+.layer-caption p {
+  color: var(--dim);
+}
+.layers {
   margin: 0;
   padding: 0;
+  list-style: none;
 }
 .layer {
-  margin: 0;
-  padding: 0;
+  padding-bottom: 14px;
 }
 .layer-apart {
-  margin-top: 12px;
+  margin-top: 4px;
   padding-top: 8px;
-  border-top: 1px solid var(--wb-line);
+  border-top: 1px solid var(--line);
 }
 .layer-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding-right: 4px;
+  gap: 12px;
+  min-height: 44px;
 }
 .wb-files .layer-name {
   flex: 1;
-  min-width: 0;
   justify-content: flex-start;
+  min-width: 0;
+  min-height: 40px;
+  padding: 5px 0;
   border: 0;
-  padding: 5px 4px;
+  background: none;
+  font-size: 16px;
+  font-weight: 500;
   text-align: left;
-  font-size: 12.5px;
-  font-weight: 550;
 }
-.layer-name > svg {
-  flex: none;
+.wb-files .layer-name:hover:enabled {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
-.layer-name > span:not(.wb-dot) {
+.layer-name > .name {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.layer-name small {
+  padding: 1px 7px;
+  border-radius: 3px;
+  color: var(--studio-on-edited);
+  background: var(--studio-edited);
+  font-size: 12px;
+  font-weight: 500;
+}
 .wb-files .layer-off .layer-name {
-  color: var(--wb-muted);
-  font-weight: 450;
+  color: var(--dim);
+  font-weight: 400;
 }
 .layer-suggested,
 .layer-always {
   flex: none;
-  font-size: 12px;
-  color: var(--wb-muted);
-}
-.layer-suggested {
-  color: var(--wb-accent);
-}
-.layer-files {
-  margin-bottom: 9px;
-}
-.layer-files > .wb-groups {
-  margin-left: 12px;
-  padding: 0;
-}
-.wb-layered .wb-leaf s {
-  text-decoration-thickness: 1px;
-}
-.wb-layered .wb-leaf small {
-  display: block;
-  font-size: 11px;
-  line-height: 1.3;
-}
-.wb-layered .wb-group small {
-  font-size: 11px;
-  color: var(--wb-muted);
+  font-size: 13px;
+  color: var(--dim);
 }
 .wb-layered .layer-first {
-  margin: 0 0 9px 22px;
+  margin: 0 0 6px 24px;
 }
 .layer-clash {
   display: grid;
-  gap: 7px;
-  margin: 2px 0 8px;
-  padding: 8px 10px;
-  border: 1px solid #66502a;
-  border-radius: 5px;
-  background: #2a2111;
-  color: #f3e2c0;
-  font-size: 12px;
+  gap: 8px;
+  margin: 2px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--studio-warning);
+  border-radius: 6px;
+  color: var(--studio-warning);
+  font-size: 14px;
   line-height: 1.45;
 }
-.wb-files .layer-clash button,
-dialog .layer-clash button {
+.layer-clash button {
   justify-self: start;
-  min-height: 28px;
-  font-size: 12px;
+  color: var(--ink);
+  font-size: 14px;
   text-align: left;
-}
-.layer-said {
-  margin: 0;
-  font-size: 12.5px;
-  color: #8cdeb1;
-}
-/* A long file list must not push the result of a switch out of view. */
-.layer-said:not(:empty) {
-  position: sticky;
-  bottom: -40px; /* past the sidebar's own bottom padding */
-  padding: 10px 4px 14px;
-  background: var(--wb-pane);
-}
-.wb-layered .wb-kindline {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-}
-.wb-layered .wb-kindline > span {
-  flex: 1;
-}
-@media (max-width: 720px) {
-  .wb-layered {
-    display: block;
-  }
-  .wb-layered .wb-sidebar {
-    display: block;
-    /* Not its own scroller, so the result of a switch sticks to the screen. */
-    overflow: visible;
-    border-bottom: 1px solid var(--wb-line);
-  }
-  .layer-said:not(:empty) {
-    bottom: 0;
-  }
-  .wb-layered .layer-row,
-  .wb-layered .wb-leaf,
-  .wb-layered .wb-group {
-    min-height: 44px;
-  }
 }

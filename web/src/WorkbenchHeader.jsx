@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Check, ChevronDown, FolderGit2, MoreHorizontal, Plus } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, FolderGit2, Plus } from 'lucide-react';
 import { Brand } from './Brand';
 import { Dialog } from './Dialog';
 
@@ -11,6 +11,7 @@ export function WorkbenchHeader({
   onPrimary,
   onRepository,
   onAddRepository,
+  toolsRef,
   children,
   options,
 }) {
@@ -33,7 +34,6 @@ export function WorkbenchHeader({
   return (
     <header className="workbench-head">
       <Brand />
-      <span className="workbench-divider" aria-hidden="true" />
       <h1>
         <button
           className="scope-button"
@@ -42,21 +42,22 @@ export function WorkbenchHeader({
           onClick={() => setMenu('scope')}
         >
           <Icon size={16} />
-          <span>{name}</span>
+          <span className={scope === 'repository' ? 'name' : undefined}>{name}</span>
           <ChevronDown size={14} />
         </button>
       </h1>
+      <div className="workbench-tools" ref={toolsRef} />
       <div className="workbench-actions">
-        {children}
         <button
-          className="icon-only"
+          className="workbench-options"
           aria-label="Workbench options"
-          title="Workbench options"
           disabled={disabled}
           onClick={() => setMenu('options')}
         >
-          <MoreHorizontal size={20} />
+          Options
+          <ChevronDown size={14} />
         </button>
+        {children}
       </div>
       {menu === 'scope' && (
         <Dialog title="Choose scope" onClose={() => setMenu('')}>
@@ -70,7 +71,7 @@ export function WorkbenchHeader({
             {repositories.map((row) => (
               <button key={row.id} onClick={() => choose(() => onRepository(row.id))}>
                 <FolderGit2 size={17} />
-                <span>
+                <span className="name">
                   {row.name}
                   {repositories.some((other) => other.id !== row.id && other.name === row.name) && (
                     <small>{row.id}</small>

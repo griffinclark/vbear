@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { structuredPatch } from 'diff';
-import { Dialog } from './Dialog';
 import './notebook-review.css';
 
 function nextVersion(current) {
@@ -101,6 +100,7 @@ export function NotebookReview({
   const versionInput = useRef(null);
   const keepDraft = useRef(null);
   const discardButton = useRef(null);
+  const page = useRef(null);
   const locked = Boolean(busy || operation);
   const version = enteredVersion ?? nextVersion(release.version);
   const changed = useMemo(() => {
@@ -110,6 +110,7 @@ export function NotebookReview({
   }, [release.files, changes]);
   const byPath = new Map(conflicts.map((conflict) => [conflict.path, conflict]));
 
+  useEffect(() => { page.current.focus({ preventScroll: true }); }, []);
   useEffect(() => { if (discard) keepDraft.current?.focus(); }, [discard]);
   function keepReviewing() {
     setDiscard(false);
@@ -120,6 +121,17 @@ export function NotebookReview({
     if (discard) keepReviewing();
     else onClose();
   }
+  const latestClose = useRef(close);
+  latestClose.current = close;
+  useEffect(() => {
+    function leave(event) {
+      if (event.key !== 'Escape' || event.isComposing || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      latestClose.current();
+    }
+    window.addEventListener('keydown', leave);
+    return () => window.removeEventListener('keydown', leave);
+  }, []);
   async function run(name, action) {
     if (busy || working.current) return;
     working.current = true;
@@ -146,37 +158,46 @@ export function NotebookReview({
     }
     void run('publish', () => allowAdopt ? onPublish(version.trim(), adopt) : onPublish(version.trim()));
   }
-  return <Dialog title={discard ? 'Discard draft?' : 'Review changes'} onClose={close}>
-    {discard ? <div className="notebook-review">
-      <p>Discard your unpublished changes to {release.name}?</p>
-      <div className="form-actions">
-        <button ref={keepDraft} onClick={keepReviewing}>Keep draft</button>
-        <button onClick={onDiscard}>Discard draft</button>
+  return <section ref={page} className="wb-screen wb-review" aria-labelledby="review-title" tabIndex={-1}>
+    <div className="wb-bar">
+      <h2 id="review-title">{discard ? 'Discard draft?' : 'Review changes'}</h2>
+    </div>
+    {discard ? <>
+      <div className="wb-page"><p>Discard your unpublished changes to {release.name}?</p></div>
+      <div className="wb-foot">
+        <button className="wb-key" ref={keepDraft} onClick={keepReviewing}>Keep draft</button>
+        <button className="wb-key" onClick={onDiscard}>Discard draft</button>
       </div>
-    </div> : <form className="notebook-review" onSubmit={publish}>
-      <p className="review-impact">Create a version of <strong>{release.name}</strong> from {release.version}.</p>
-      {currentEdition && <p>Your latest version is {currentEdition.name} {currentEdition.version}. This new version starts with all files from {release.name} {release.version}.</p>}
-      {allowAdopt ? <label className="adopt-version"><input type="checkbox" checked={adopt} disabled={locked} onChange={(event) => setAdopt(event.target.checked)} />Use this version as my primary harness</label> : null}
-      {primaryVersion && <p>{allowAdopt && adopt ? 'Repositories following your primary will use this version.' : 'Your primary stays on ' + primaryVersion + '.'} Pinned repositories keep their selected releases.</p>}
-      {changed.length ? <div className="review-files">{changed.map((file, index) =>
-        <ChangedFile {...file} key={file.path + (byPath.has(file.path) ? ':conflict' : ':review')}
-          initiallyOpen={index === 0} conflict={byPath.get(file.path)} disabled={locked || !onResolve}
-          resolve={(path, keepMine) => run('resolve', () => onResolve(path, keepMine))} />
-      )}</div> : <p>All edits match the saved release.</p>}
-      {stale && !conflicts.length && <div className="review-stale">
-        <p>A newer release was published. Your draft is still here.</p>
-        {onReconcile && <button type="button" disabled={locked} onClick={() => run('reconcile', onReconcile)}>
-          {operation === 'reconcile' ? 'Checking…' : 'Check latest release'}
-        </button>}
-      </div>}
-      <label className="field review-version">New version<input ref={versionInput} required maxLength={512}
-        placeholder="e.g. 1.4.1" value={version} disabled={locked} onChange={(event) => { setVersion(event.target.value); setError(''); }} /></label>
-      {error && <p role="alert" className="error">{error}</p>}
-      <div className="form-actions">
-        <button type="button" className="text-button review-discard" ref={discardButton} disabled={locked || !changed.length} onClick={() => setDiscard(true)}>Discard draft…</button>
-        <button type="button" disabled={locked} onClick={close}>Back to editing</button>
-        <button className="primary" disabled={locked || stale || Boolean(conflicts.length) || !changed.length}>{operation === 'publish' ? 'Publishing…' : allowAdopt && adopt ? 'Publish and use as primary' : 'Publish new release'}</button>
+    </> : <form className="notebook-review" onSubmit={publish}>
+      <div className="wb-page">
+        <p className="review-impact">Create a version of <strong>{release.name}</strong> from {release.version}.</p>
+        {currentEdition && <p>Your latest version is {currentEdition.name} {currentEdition.version}. This new version starts with all files from {release.name} {release.version}.</p>}
+        {changed.length ? <div className="review-files">{changed.map((file, index) =>
+          <ChangedFile {...file} key={file.path + (byPath.has(file.path) ? ':conflict' : ':review')}
+            initiallyOpen={index < 5} conflict={byPath.get(file.path)} disabled={locked || !onResolve}
+            resolve={(path, keepMine) => run('resolve', () => onResolve(path, keepMine))} />
+        )}</div> : <p>All edits match the saved release.</p>}
+        {stale && !conflicts.length && <div className="review-stale">
+          <p>A newer release was published. Your draft is still here.</p>
+          {onReconcile && <button type="button" disabled={locked} onClick={() => run('reconcile', onReconcile)}>
+            {operation === 'reconcile' ? 'Checking…' : 'Check latest release'}
+          </button>}
+        </div>}
+      </div>
+      <div className="review-publish">
+        <label className="review-version"><span>New version</span><input ref={versionInput} required maxLength={512}
+          placeholder="e.g. 1.4.1" value={version} disabled={locked} onChange={(event) => { setVersion(event.target.value); setError(''); }} /></label>
+        <div>
+          {allowAdopt ? <label className="adopt-version"><input type="checkbox" checked={adopt} disabled={locked} onChange={(event) => setAdopt(event.target.checked)} />Use this version as my primary harness</label> : null}
+          {primaryVersion && <p>{allowAdopt && adopt ? 'Repositories following your primary will use this version.' : 'Your primary stays on ' + primaryVersion + '.'} Pinned repositories keep their selected releases.</p>}
+        </div>
+        {error && <p role="alert" className="wb-error">{error}</p>}
+      </div>
+      <div className="wb-foot">
+        <button type="button" className="review-discard" ref={discardButton} disabled={locked || !changed.length} onClick={() => setDiscard(true)}>Discard draft…</button>
+        <button type="button" className="wb-key" disabled={locked} onClick={close}>Back to editing</button>
+        <button className="wb-key wb-go" disabled={locked || stale || Boolean(conflicts.length) || !changed.length}>{operation === 'publish' ? 'Publishing…' : allowAdopt && adopt ? 'Publish and use as primary' : 'Publish new release'}</button>
       </div>
     </form>}
-  </Dialog>;
+  </section>;
 }

@@ -4,8 +4,25 @@ import { WorkbenchFiles } from './WorkbenchFiles';
 import { validateWorkbenchFile } from './lib/workbenchFiles';
 import { RepositoryContents } from './ProjectWorkspace';
 import { FileDiff } from './NotebookReview';
+import { useTopics } from './useTopics';
 
 const emptyDraft = new Map();
+
+// The app locks a checkout for each request and refuses one that finds it
+// locked, so requests from this page take turns.
+function takeTurns(client) {
+  let last = Promise.resolve();
+  const inTurn = (name) => (...args) => {
+    const answer = last.then(() => client[name](...args));
+    last = answer.catch(() => {});
+    return answer;
+  };
+  return {
+    repositoryView: inTurn('repositoryView'),
+    readRepositoryFile: inTurn('readRepositoryFile'),
+    saveRepositoryFile: inTurn('saveRepositoryFile'),
+  };
+}
 
 export function RepositoryWorkbench({
   client,
@@ -18,19 +35,20 @@ export function RepositoryWorkbench({
   onRegister,
   initialPath,
   onSelectFile,
+  onNotice,
   hint,
   onRefresh,
 }) {
   const [view, setView] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [review, setReview] = useState(null);
   const [working, setWorking] = useState(false);
   const [conflict, setConflict] = useState(null);
   const [reloadId, setReloadId] = useState(0);
   const locked = useRef(false);
   const id = row.id;
+  const checkout = useMemo(() => takeTurns(client), [client, id]);
   const refresh = () => {
     setView(null);
     setAttempt((value) => value + 1);
@@ -38,7 +56,7 @@ export function RepositoryWorkbench({
   useEffect(() => {
     let active = true;
     setError('');
-    client
+    checkout
       .repositoryView(id)
       .then((next) => {
         if (active) setView(next);
@@ -49,7 +67,7 @@ export function RepositoryWorkbench({
     return () => {
       active = false;
     };
-  }, [client, id, attempt, row.revision, index.primary]);
+  }, [checkout, id, attempt, row.revision, index.primary]);
   const release = useMemo(() => ({ name: row.name, files: view?.documents || [] }), [row.name, view]);
   const changes = useMemo(
     () => new Map(Array.from(drafts, ([path, item]) => [path, item.content])),
@@ -57,14 +75,37 @@ export function RepositoryWorkbench({
   );
   const load = useCallback(
     async (path) => {
-      const file = await client.readRepositoryFile(id, path);
+      const file = await checkout.readRepositoryFile(id, path);
       const entry = view?.documents?.find((item) => item.path === path);
       if (!entry || entry.revision !== file.revision || entry.source !== file.source)
         throw new Error('This file changed. Refresh the repository to load its current revision.');
       return file;
     },
-    [client, id, view],
+    [checkout, id, view],
   );
+  const inherited = row.mode === 'personal' ? 'primary' : 'pinned';
+  const groups = useMemo(() => {
+    const files = view?.documents || [];
+    return [
+      { id: 'shared', files: files.filter((file) => file.source === inherited) },
+      { id: 'own', own: true, files: files.filter((file) => file.source !== inherited) },
+    ];
+  }, [view, inherited]);
+  const known = useTopics({
+    client,
+    digest: row.mode === 'personal' ? index.primary : row.digest,
+    groups,
+    read: (file) => checkout.readRepositoryFile(id, file.path),
+  });
+  const about = useMemo(() => {
+    const shared = known.get('shared'),
+      own = known.get('own');
+    return {
+      topics: new Map([...shared.topics, ...own.topics]),
+      reading: known.reading,
+      textOf: (file) => (file.source === inherited ? shared : own).textOf(file),
+    };
+  }, [known, inherited]);
   const owns = (path) => !release.files.some((entry) => entry.path === path && entry.source !== 'repository');
   function edit(path, text, original) {
     const previous = drafts.get(path);
@@ -104,7 +145,7 @@ export function RepositoryWorkbench({
     setError('');
     try {
       try {
-        await client.saveRepositoryFile(
+        await checkout.saveRepositoryFile(
           id,
           path,
           draft.content,
@@ -113,7 +154,7 @@ export function RepositoryWorkbench({
         );
       } catch (cause) {
         if (cause.status && cause.status < 500 && ![409, 412].includes(cause.status)) throw cause;
-        const observed = await client.readRepositoryFile(id, path).catch(() => null);
+        const observed = await checkout.readRepositoryFile(id, path).catch(() => null);
         if (
           observed?.source !== 'repository' ||
           observed.content !== draft.content ||
@@ -124,15 +165,15 @@ export function RepositoryWorkbench({
       onDraft(id, path, null);
       setReview(null);
       setConflict(null);
-      setNotice('Saved ' + path + ' to ' + row.name + '.');
+      onNotice?.('Saved ' + path + ' to ' + row.name + '.');
       refresh();
     } catch (cause) {
       setError(cause.message);
       if ([409, 412].includes(cause.status)) {
         try {
-          const latest = await client.repositoryView(id);
+          const latest = await checkout.repositoryView(id);
           const entry = latest.documents?.find((f) => f.path === path);
-          const file = entry ? await client.readRepositoryFile(id, path) : null;
+          const file = entry ? await checkout.readRepositoryFile(id, path) : null;
           setConflict({ view: latest, file });
         } catch (readError) {
           setError(cause.message + ' ' + readError.message);
@@ -186,10 +227,11 @@ export function RepositoryWorkbench({
               setError('');
             }}
           >
-            Review edit · {path}
+            <span>
+              Review edit · <span className="name">{path}</span>
+            </span>
           </button>
         ))}
-        {notice && <span role="status">{notice}</span>}
         {hint && <span>{hint}</span>}
         <button
           className="text-button"
@@ -210,6 +252,7 @@ export function RepositoryWorkbench({
         onSelectFile={onSelectFile}
         loadFile={load}
         canEditFile={owns}
+        about={about}
         onChange={edit}
         readOnlyNote={(path) => {
           const origin = release.files.find((f) => f.path === path)?.source;
@@ -222,7 +265,7 @@ export function RepositoryWorkbench({
         }}
       />
       {review && selected && (
-        <Dialog title={'Review ' + review} onClose={close}>
+        <Dialog title={<>Review <span className="name">{review}</span></>} onClose={close}>
           <p>
             Only in <strong>{row.name}</strong>
           </p>
@@ -270,8 +313,8 @@ export function RepositoryWorkbench({
             <button disabled={working} onClick={close}>
               Back
             </button>
-            <button className="primary" disabled={working || Boolean(issue || conflict)} onClick={save}>
-              {working ? 'Saving…' : 'Save to ' + row.name}
+            <button className="go" disabled={working || Boolean(issue || conflict)} onClick={save}>
+              {working ? 'Saving…' : <span>Save to <span className="name">{row.name}</span></span>}
             </button>
           </div>
         </Dialog>

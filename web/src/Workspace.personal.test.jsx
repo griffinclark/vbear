@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { Workspace } from './Workspace';
 
@@ -21,7 +21,7 @@ async function openRepository(name) {
 async function openFile(path) {
   fireEvent.change(await screen.findByRole('textbox', { name: 'Find a file' }), { target: { value: path } });
   const contents = within(screen.getByRole('complementary', { name: 'Harness contents' }));
-  fireEvent.click(contents.getByText(path, { selector: 'small' }).closest('button'));
+  fireEvent.click(contents.getByTitle((title) => title.split(' ')[0] === path));
 }
 
 async function chooseRelease(digest) {
@@ -136,10 +136,10 @@ it.each([true, false])('derives new versions explicitly from the selected primar
   const paragraph = screen.getByRole('textbox', { name:'Paragraph' });
   fireEvent.change(paragraph, {target:{value:'Derived from the selected edition.'}});
   fireEvent.blur(paragraph);
-  fireEvent.click(screen.getByRole('button', {name:'Review changes'}));
-  const review = within(await screen.findByRole('dialog'));
+  fireEvent.click(screen.getByRole('button', {name:'Review 1 edited file'}));
+  const review = within(await screen.findByRole('region', { name: 'Review changes' }));
   expect(review.getByText(/Your latest version/)).toHaveTextContent('Workshop 2.0');
-  expect(screen.getByRole('dialog')).toHaveTextContent('all files from Workshop 1.0');
+  expect(review.getByText(/all files from Workshop 1.0/)).toBeVisible();
   expect(review.getByText(/The selected primary edition\./)).toBeVisible();
   expect(review.getByText(/Derived from the selected edition\./)).toBeVisible();
   fireEvent.click(review.getByRole('button', {name:'Back to editing'}));
@@ -309,8 +309,8 @@ it.each([false, true])('publishes the edited version and only changes primary wh
   const paragraph = screen.getByRole('textbox', {name:'Paragraph'});
   fireEvent.change(paragraph,{target:{value:'Read the saved result.'}});
   fireEvent.blur(paragraph);
-  fireEvent.click(screen.getByRole('button', {name:'Review changes'}));
-  const review = within(await screen.findByRole('dialog'));
+  fireEvent.click(screen.getByRole('button', {name:'Review 1 edited file'}));
+  const review = within(await screen.findByRole('region', { name: 'Review changes' }));
   const adoption = review.getByRole('checkbox',{name:'Use this version as my primary harness'});
   if (adoption.checked !== adopt) fireEvent.click(adoption);
   fireEvent.click(review.getByRole('button', {name:adopt ? 'Publish and use as primary' : 'Publish new release'}));
@@ -319,7 +319,7 @@ it.each([false, true])('publishes the edited version and only changes primary wh
   expect(client.publish.mock.calls[0][1].files).toEqual([{path:'AGENTS.md',content:'Read the saved result.'}]);
   if (adopt) {
     await waitFor(() => expect(client.selectPrimary).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(review.getByRole('button', { name: 'Publishing…' })).toBeDisabled();
     expect(new URL(location.href).searchParams.has('release')).toBe(false);
     finishSelection();
   }
@@ -328,4 +328,101 @@ it.each([false, true])('publishes the edited version and only changes primary wh
   expect(client.selectPrimary.mock.calls).toEqual(adopt ? [['first','saved-digest']] : []);
   expect(primary.digest).toBe(adopt ? 'saved-digest' : original.digest);
   expect(original.files[0].content).toBe('Check the proposed change.');
+});
+
+it('colors a repository without letting its reads overlap, so the open file always loads', async () => {
+  const path = '/work/Orchard';
+  const documents = Array.from({ length: 6 }, (_, i) => ({ path: 'guides/part-' + i + '.md', source: 'repository', revision: 'r' + i, executable: false }));
+  let reading = 0;
+  let refused = 0;
+  const client = {
+    index: async () => ({ current: 'base', primary: 'base', releases: [], repositories: [{ path, mode: 'personal' }] }),
+    read: async () => ({ files: [] }),
+    repositoryView: async () => ({ path, primary: 'base', skills: [], documents }),
+    // The app refuses a request for a checkout that another request has locked.
+    readRepositoryFile: vi.fn(async (_path, name) => {
+      if (reading) { refused++; throw new Error('workspace is locked by another vbear process'); }
+      reading++;
+      await new Promise((done) => setTimeout(done, 2));
+      reading--;
+      const found = documents.find((item) => item.path === name);
+      return { ...found, content: '# ' + name + '\n\nRepair the bug and find its cause.' };
+    }),
+  };
+  render(<Workspace client={client} />);
+  await openRepository('Orchard');
+  const pad = await screen.findByRole('button', { name: 'part 5' });
+  fireEvent.click(pad);
+  expect(await screen.findByText('Repair the bug and find its cause.')).toBeVisible();
+  await waitFor(() => expect(pad.title).toBe('guides/part-5.md\nAbout fixing'));
+  expect(refused).toBe(0);
+});
+
+function editions() {
+  const original = { name: 'Workshop', digest: 'first', version: '1.0', files: [{ path: 'AGENTS.md', content: 'The first edition.' }] };
+  const latest = { ...original, digest: 'second', version: '2.0', files: [{ path: 'AGENTS.md', content: 'The second edition.' }] };
+  return {
+    index: async () => ({ primary: 'first', current: 'second', releases: [latest, original] }),
+    read: async (digest) => (digest === 'first' ? original : latest),
+    selectPrimary: vi.fn(),
+    publish: vi.fn(),
+  };
+}
+async function editParagraph(from, to) {
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit instructions' }));
+  fireEvent.click(await screen.findByText(from));
+  const paragraph = screen.getByRole('textbox', { name: 'Paragraph' });
+  fireEvent.change(paragraph, { target: { value: to } });
+  fireEvent.blur(paragraph);
+}
+
+it('reviews a draft beside its own files, even from another release', async () => {
+  render(<Workspace client={editions()} />);
+  await editParagraph('The first edition.', 'My edit.');
+  await option('Version history');
+  fireEvent.click(screen.getAllByRole('button', { name: 'View files' })[0]);
+  expect(await screen.findByText('The second edition.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Review 1 edited file' }));
+  expect(await screen.findByRole('region', { name: 'Review changes' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Choose scope: Primary harness' })).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Agent instructions Edited' }));
+  expect(await screen.findByText('My edit.')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Review changes' })).toBeNull();
+});
+
+it('stays on the review until a publish answers, and shows why it failed', async () => {
+  window.history.replaceState(null, '', '/?view=release');
+  let fail;
+  const client = editions();
+  client.publish = vi.fn(() => new Promise((_, reject) => { fail = reject; }));
+  render(<Workspace client={client} />);
+  await editParagraph('The second edition.', 'My edit.');
+  fireEvent.click(screen.getByRole('button', { name: 'Review 1 edited file' }));
+  const review = within(await screen.findByRole('region', { name: 'Review changes' }));
+  fireEvent.click(review.getByRole('button', { name: /^Publish/ }));
+  await waitFor(() => expect(client.publish).toHaveBeenCalled());
+  expect(screen.getByRole('button', { name: 'Back to primary' })).toBeDisabled();
+  fail(Object.assign(new Error('The library disk is full.'), { status: 400 }));
+  expect(await review.findByRole('alert')).toHaveTextContent('The library disk is full.');
+  expect(screen.getByRole('button', { name: 'Back to primary' })).toBeEnabled();
+});
+
+it('says what was saved in the header, not above the pads, and then clears it', async () => {
+  const client = editions();
+  client.publish = vi.fn(async () => ({ digest: 'second' }));
+  client.selectPrimary = vi.fn(async () => { client.index = async () => ({ primary: 'second', current: 'second', releases: [] }); });
+  render(<Workspace client={client} />);
+  await editParagraph('The first edition.', 'My edit.');
+  fireEvent.click(screen.getByRole('button', { name: 'Review 1 edited file' }));
+  const review = within(await screen.findByRole('region', { name: 'Review changes' }));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    fireEvent.click(review.getByRole('button', { name: /^Publish/ }));
+    const said = await screen.findByText(/^Version .+ published as your primary harness\.$/);
+    expect(screen.getByRole('banner')).toContainElement(said);
+    await act(() => vi.advanceTimersByTimeAsync(8500));
+    expect(screen.queryByText(/published as your primary harness/)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

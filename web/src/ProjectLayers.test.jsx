@@ -415,3 +415,27 @@ it('names projects, file keys and new file paths', () => {
   expect(place.issue('guides/x.md')).toMatch(/skills\/, documents\/ or tools\//);
   expect(layerPlace({ id: 'project', title: 'atlas rules' }, [{ path: 'project.md' }]).kinds).not.toContain('instructions');
 });
+
+it('colors pads by what the files say, and finds files in a closed layer by topic', async () => {
+  const release = { files: [
+    { path: 'AGENTS.md', content: contents['release:AGENTS.md'] },
+    { path: 'guides/plain.md', content: '# Plain\n\nRepair the bug, find its cause and log the incident.' },
+  ] };
+  const first = change(fixture(), 'release', { files: release.files.map((item) => file('release', item.path)) });
+  const { client } = setup({ read: vi.fn(async () => release) }, first);
+  const plain = await screen.findByRole('button', { name: 'plain' });
+  await waitFor(() => expect(plain.title).toBe('guides/plain.md\nAbout fixing'));
+  // The release is one read, and a closed layer is not read until a topic asks.
+  expect(client.readLayerFile.mock.calls.filter(([, layer]) => layer === 'release')).toHaveLength(0);
+  expect(client.readLayerFile.mock.calls.filter(([, layer]) => layer === 'shared/python')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'fixing' }));
+  await waitFor(() => expect(client.readLayerFile).toHaveBeenCalledWith(path, 'shared/python', 'rules.md'));
+  expect(plain).not.toHaveClass('pad-unlit');
+  expect(screen.getByRole('button', { name: 'Agent instructions' })).toHaveClass('pad-unlit');
+});
+
+it('leaves pads gray when the files cannot be read', async () => {
+  setup({ read: vi.fn(async () => { throw new Error('The library is busy.'); }) });
+  expect(await screen.findByRole('button', { name: 'Agent instructions' })).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
