@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,13 +166,28 @@ func TestSharedExtensionsCannotSilentlyOverrideEachOther(t *testing.T) {
 	skill := File{Path: "skills/review/SKILL.md", Content: "---\nname: review\ndescription: R.\n---\nR."}
 	saveShared(t, l, testShared("one", "1", skill), "")
 	two := saveShared(t, l, testShared("two", "1"), "")
-	saveShared(t, l, testShared("three", "1", skill), "")
+	other := File{Path: skill.Path, Content: skill.Content + " Differently."}
+	saveShared(t, l, testShared("three", "1", other), "")
 	switchOn(t, l, testSharedID, "one", "two")
 	if err := l.SwitchExtensions(testSharedID, []string{"three"}, nil); err == nil || !strings.Contains(err.Error(), "review") {
 		t.Fatalf("switched on a clashing extension: %v", err)
 	}
-	if _, err := l.SaveShared(testShared("two", "2", skill), two, Reach{Here: testSharedID}); err == nil || !strings.Contains(err.Error(), testSharedID) {
+	if _, err := l.SaveShared(testShared("two", "2", other), two, Reach{Here: testSharedID}); err == nil || !strings.Contains(err.Error(), testSharedID) {
 		t.Fatalf("published a version that clashes where it is on: %v", err)
+	}
+	// The same copy can't override anything, so both may have it.
+	if _, err := l.SaveShared(testShared("two", "2", skill), two, Reach{Here: testSharedID}); err != nil {
+		t.Fatalf("refused an identical copy: %v", err)
+	}
+	extra := File{Path: "skills/review/notes.md", Content: "More."}
+	saveShared(t, l, testShared("four", "1", skill, extra), "")
+	if err := l.SwitchExtensions(testSharedID, []string{"four"}, nil); err == nil || !strings.Contains(err.Error(), "copies differ") {
+		t.Fatalf("a skill with one more file counted as the same copy: %v", err)
+	}
+	program := File{Path: skill.Path, Content: skill.Content, Executable: true}
+	saveShared(t, l, testShared("five", "1", program), "")
+	if err := l.SwitchExtensions(testSharedID, []string{"five"}, nil); err == nil {
+		t.Fatal("an executable copy counted as the same copy")
 	}
 }
 
@@ -341,6 +357,36 @@ func TestAgentsLearnWhichExtensionsAreOn(t *testing.T) {
 	list, err := l.AgentDispatch("list_skills", map[string]string{"workspace": repo})
 	if err != nil || strings.Join(list["extension_skills"].([]string), ",") != "upstream" {
 		t.Fatalf("list_skills %v %v", list, err)
+	}
+	if got := list["descriptions"].(map[string]string); got["upstream"] != "Shared." || len(got) != len(list["skills"].([]string)) {
+		t.Fatalf("descriptions %v", got)
+	}
+}
+
+func TestStartupContextListsAddedSkills(t *testing.T) {
+	l := fixtureLibrary(t)
+	repo, _ := extensionCheckout(t, l)
+	files := []File{{Path: "skills/a-long/SKILL.md", Content: "---\nname: a-long\ndescription: |\n  Écrit\n  " + strings.Repeat("é", 300) + "\n---\nBody text."}}
+	for i := range 24 {
+		name := fmt.Sprintf("skill-%02d", i)
+		files = append(files, File{Path: "skills/" + name + "/SKILL.md", Content: "---\nname: " + name + "\ndescription: Number " + name + ".\n---\nBody text."})
+	}
+	saveShared(t, l, testShared("open-source", "1", files...), "")
+	before := l.HookContext(repo)
+	if !strings.Contains(before, "- file-bug: ") || strings.Contains(before, "- skill-00") {
+		t.Fatalf("expected only the project's own skills:\n%s", before)
+	}
+	switchOn(t, l, testSharedID, "open-source")
+	ctx := l.HookContext(repo)
+	if !strings.Contains(ctx, "read_skill NAME before using one):\n- a-long: Écrit "+strings.Repeat("é", maxSkillDescription-6)+"…\n") {
+		t.Fatalf("long description:\n%s", ctx)
+	}
+	// One long, two of the project's own, and 24 more make 27.
+	if !strings.Contains(ctx, "- skill-00: Number skill-00.\n") || !strings.Contains(ctx, "- and 7 more; call list_skills") || strings.Contains(ctx, "skill-23") {
+		t.Fatalf("skill list:\n%s", ctx)
+	}
+	if strings.Contains(ctx, "Body text.") || strings.Index(ctx, "Skills added") > strings.Index(ctx, agentGuidance) {
+		t.Fatalf("skill list has a body or comes too late:\n%s", ctx)
 	}
 }
 

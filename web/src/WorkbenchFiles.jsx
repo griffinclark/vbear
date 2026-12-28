@@ -45,6 +45,7 @@ import {
   writeRoleField,
   writeScalar,
 } from './lib/workbenchFiles';
+import { isSkillSource } from './lib/skills';
 import './workbench-files.css';
 
 const icons = {
@@ -692,7 +693,8 @@ function useWorkbenchFiles(release, changes, loadFile, path, describe) {
     );
     for (const [draftPath, content] of changes)
       if (!files.has(draftPath)) files.set(draftPath, describe({ path: draftPath, content }));
-    return [...files.values()];
+    // vbear keeps this file itself, and the page about the skill shows what it says.
+    return [...files.values()].filter((file) => !isSkillSource(file.path));
   }, [records, changes, loaded, scope, version, describe]);
   return {
     entries,
@@ -703,8 +705,14 @@ function useWorkbenchFiles(release, changes, loadFile, path, describe) {
   };
 }
 
-function LeafTitle({ children, replacedBy }) {
-  if (!replacedBy) return <span>{children}</span>;
+function LeafTitle({ children, replacedBy, origin }) {
+  if (!replacedBy)
+    return (
+      <span>
+        {children}
+        {origin && <small className="skill-host">From {origin}</small>}
+      </span>
+    );
   return (
     <span>
       <s>{children}</s>
@@ -760,7 +768,9 @@ export function FileSelector({
         title={file.path}
         onClick={() => onSelect(file.path)}
       >
-        <LeafTitle replacedBy={file.replaced_by}>{file.title}</LeafTitle>
+        <LeafTitle replacedBy={file.replaced_by} origin={file.origin}>
+          {file.title}
+        </LeafTitle>
         {changes.has(file.path) && <span className="wb-dot" aria-label="Unpublished change" />}
       </button>
     );
@@ -898,6 +908,7 @@ export function WorkbenchFiles({
   linkFiles,
   reach,
   actions,
+  banner,
 }) {
   const defaultPath = () =>
     initialPath ||
@@ -1083,6 +1094,7 @@ export function WorkbenchFiles({
                     {validation}
                   </p>
                 )}
+                {file.kind === 'skill' && banner?.(file.path)}
                 <div className="wb-body">
                   <FileBody
                     key={file.path}

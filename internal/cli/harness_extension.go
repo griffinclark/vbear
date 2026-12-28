@@ -107,17 +107,29 @@ func (a *App) harnessAgentCommand(l harness.Library, command string, args []stri
 	case "hook":
 		return l.ServeAgentHook(a.In, a.Out)
 	case "context":
-		dir := ""
-		if len(args) == 1 {
-			dir = args[0]
-		} else if len(args) > 1 {
-			return errors.New("usage: vbear harness context [DIRECTORY]")
+		usage := errors.New("usage: vbear harness context [DIRECTORY] [--read PATH]")
+		flags := a.flagSet("harness context")
+		read := flags.String("read", "", "print one file that the context names, such as project.md or skills/NAME/SKILL.md")
+		positional, rest := splitFlags(args)
+		if err := flags.Parse(rest); err != nil {
+			return err
 		}
-		if dir == "" {
-			dir, _ = os.Getwd()
+		if positional = append(positional[:len(positional):len(positional)], flags.Args()...); len(positional) > 1 {
+			return usage
 		}
-		dir, err := filepath.Abs(dir)
+		dir, err := filepath.Abs(append(positional, ".")[0])
 		if err != nil {
+			return err
+		}
+		if *read != "" {
+			value, err := l.AgentDispatch("read_document", map[string]string{"workspace": dir, "path": *read})
+			if err != nil {
+				return err
+			}
+			if a.JSON {
+				return a.printHarness(value)
+			}
+			_, err = fmt.Fprintln(a.Out, value["content"])
 			return err
 		}
 		value, err := l.AgentDispatch("get_harness", map[string]string{"workspace": dir})

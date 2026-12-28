@@ -28,10 +28,20 @@ const (
 type LayerFile struct {
 	DocumentInfo
 	ReplacedBy string `json:"replaced_by,omitempty"`
+	// SameIn lists shared subharnesses with the same copy that are on together
+	// with this one. Saving the file changes them too.
+	SameIn []LayerCopy `json:"same_in,omitempty"`
 }
 
-// LayerClash is a shared subharness that is on and supplies the same skill or
-// tool, so the two cannot be on together.
+// LayerCopy is a shared subharness that holds the same skill or tool.
+type LayerCopy struct {
+	Name     string   `json:"name"`
+	Title    string   `json:"title"`
+	Projects []string `json:"projects"`
+}
+
+// LayerClash is a shared subharness that is on and supplies a different copy of
+// a skill or tool, so the two cannot be on together.
 type LayerClash struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
@@ -52,6 +62,7 @@ type Layer struct {
 	Problem     string       `json:"problem,omitempty"`
 
 	files []File
+	items map[string]string // what a shared subharness supplies
 }
 
 // ProjectLayers lists a project's layers with the one that wins first. A
@@ -176,7 +187,7 @@ func (l Library) sharedLayers(config ProjectConfig) ([]Layer, error) {
 			layer.Description = ""
 			layer.Problem = "This subharness is damaged. To restore an earlier version, choose one from: vbear harness subharness show " + s.Name
 		} else {
-			layer.files = bundle.Files
+			layer.files, layer.items = bundle.Files, suppliedItems(bundle.Files)
 		}
 		for _, state := range config.Extensions {
 			if state.Scope == "shared" && state.Name == s.Name {
@@ -201,26 +212,51 @@ func (l Library) sharedLayers(config ProjectConfig) ([]Layer, error) {
 	return layers, nil
 }
 
-// sharedItem returns the first skill or tool, such as skills/release, that both
-// layers supply. checkClashes refuses exactly these pairs.
+// sharedItem returns the first skill or tool, such as skills/release, of which
+// the layers have different copies. checkClashes refuses exactly these pairs.
 func sharedItem(a, b Layer) string {
-	supplied := map[string]bool{}
-	key := func(p string) string {
-		parts := strings.SplitN(p, "/", 3)
-		if len(parts) < 2 || parts[0] == "documents" {
-			return ""
-		}
-		return strings.ToLower(parts[0] + "/" + parts[1])
-	}
-	for _, f := range b.files {
-		supplied[key(f.Path)] = true
-	}
-	for _, f := range a.files {
-		if k := key(f.Path); k != "" && supplied[k] {
-			return k
+	for _, item := range sortedNames(a.items) {
+		if other, ok := b.items[item]; ok && other != a.items[item] {
+			return item
 		}
 	}
 	return ""
+}
+
+// copiesTogether finds the layers that have to change with the one called id: each
+// has the same copy of item and is on in a project together with another of them.
+func copiesTogether(layers []Layer, id, item string) []LayerCopy {
+	at := slices.IndexFunc(layers, func(layer Layer) bool { return layer.ID == id })
+	if at < 0 || item == "" {
+		return nil
+	}
+	want := layers[at].items[item]
+	if want == "" {
+		return nil
+	}
+	var copies []LayerCopy
+	found, queue := map[string]bool{id: true}, []Layer{layers[at]}
+	for ; len(queue) > 0; queue = queue[1:] {
+		for _, other := range layers {
+			together := slices.ContainsFunc(other.Projects, func(p string) bool { return slices.Contains(queue[0].Projects, p) })
+			if found[other.ID] || !strings.HasPrefix(other.ID, sharedLayer) || !together || other.items[item] != want {
+				continue
+			}
+			found[other.ID] = true
+			queue = append(queue, other)
+			copies = append(copies, LayerCopy{strings.TrimPrefix(other.ID, sharedLayer), other.Title, other.Projects})
+		}
+	}
+	return copies
+}
+
+// itemOf returns the skill or tool that a file belongs to, or "".
+func itemOf(file string) string {
+	parts := strings.SplitN(file, "/", 3)
+	if len(parts) < 2 || parts[0] != "skills" && parts[0] != "tools" {
+		return ""
+	}
+	return strings.ToLower(parts[0] + "/" + parts[1])
 }
 
 // markReplaced fills in each layer's files and which layer's copy agents get.
@@ -239,6 +275,12 @@ func markReplaced(layers []Layer, sel Selection) {
 	for i := range layers {
 		layer := &layers[i]
 		layer.Files = []LayerFile{}
+		copies := map[string][]LayerCopy{}
+		if strings.HasPrefix(layer.ID, sharedLayer) {
+			for item := range layer.items {
+				copies[item] = copiesTogether(layers, layer.ID, item)
+			}
+		}
 		for _, f := range layer.files {
 			info := DocumentInfo{f.Path, layer.ID, documentRevision(f.Content, f.Executable), f.Executable}
 			served := f.Path
@@ -252,11 +294,14 @@ func markReplaced(layers []Layer, sel Selection) {
 					// The whole skill was replaced, including files the new one lacks.
 					winner = effective["skills/"+parts[1]+"/SKILL.md"]
 				}
-				if winner.Source != source(*layer) {
+				// Shared subharnesses that are on together have the same copy, so
+				// neither replaces the other.
+				same := strings.HasPrefix(layer.ID, sharedLayer) && strings.HasPrefix(winner.Source, "extension:")
+				if winner.Source != source(*layer) && !same {
 					replaced = titles[winner.Source]
 				}
 			}
-			layer.Files = append(layer.Files, LayerFile{info, replaced})
+			layer.Files = append(layer.Files, LayerFile{info, replaced, copies[itemOf(f.Path)]})
 		}
 	}
 }
@@ -394,11 +439,35 @@ func (l Library) SaveLayerFile(dir, seen string, edit LayerEdit) (ProjectLayers,
 		if bundle.Files, changed, err = edit.apply(bundle.Files); err != nil || !changed {
 			break
 		}
-		if bundle.Version, err = l.nextStoredVersion(name); err == nil {
-			reach := Reach{Also: edit.Projects}
-			if _, err = l.SaveShared(bundle, digest, reach); err != nil && !errors.Is(err, ErrConflict) {
-				if x, readErr := l.sharedIndex(); readErr == nil && reach.Check(name, x.projectsUsing(name)...) != nil {
-					err = fmt.Errorf("%s is now on in projects this page did not list; refresh it and save again", name)
+		changes := []sharedChange{{bundle, digest}}
+		var layers []Layer
+		if layers, err = l.sharedLayers(ProjectConfig{}); err != nil {
+			break
+		}
+		// Copies that a project uses together have to stay the same.
+		for _, twin := range copiesTogether(layers, edit.Layer, itemOf(edit.File)) {
+			var next sharedChange
+			if next.bundle, next.base, err = l.currentShared(twin.Name); err != nil {
+				return ProjectLayers{}, err
+			}
+			if next.bundle.Files, _, err = edit.apply(next.bundle.Files); err != nil {
+				return ProjectLayers{}, err
+			}
+			changes = append(changes, next)
+		}
+		for i := range changes {
+			if changes[i].bundle.Version, err = l.nextStoredVersion(changes[i].bundle.Name); err != nil {
+				return ProjectLayers{}, err
+			}
+		}
+		reach := Reach{Also: edit.Projects}
+		if _, err = l.saveSharedTogether(changes, reach); err != nil && !errors.Is(err, ErrConflict) {
+			if x, readErr := l.sharedIndex(); readErr == nil {
+				for _, change := range changes {
+					if reach.Check(change.bundle.Name, x.projectsUsing(change.bundle.Name)...) != nil {
+						err = fmt.Errorf("%s is now on in projects this page did not list; refresh it and save again", change.bundle.Name)
+						break
+					}
 				}
 			}
 		}

@@ -302,7 +302,7 @@ func (l Library) restoreShared(name, digest string, only []string, reach Reach) 
 		if err := reach.Check(name, users...); err != nil {
 			return err
 		}
-		if err := l.checkUsers(*x, s, users); err != nil {
+		if err := l.checkUsers(*x, s); err != nil {
 			return err
 		}
 		x.remove(name)

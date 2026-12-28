@@ -13,6 +13,10 @@ import { NotebookReview } from './NotebookReview';
 import { useNotebookDraft } from './useNotebookDraft';
 import { ReleaseEditor } from './ReleaseEditor';
 import { exportRelease } from './lib/harness';
+import { fileKey, listNames } from './lib/layers';
+import { fileInfo } from './lib/workbenchFiles';
+import { AddSkill } from './AddSkill';
+import { originHost, RemoveSkill, SkillOrigin, useInstalledSkills } from './SkillOrigin';
 
 function windowQuery() {
   return new URLSearchParams(window.location.search);
@@ -83,7 +87,7 @@ function initialLocation() {
   const repository = new URLSearchParams(window.location.hash.slice(1)).get('repo');
   const edition = ['library', 'release'].includes(query.get('view')) || query.has('release');
   return {
-    scope: repository ? 'repository' : edition ? 'edition' : 'primary',
+    scope: repository ? 'repository' : edition ? 'edition' : query.get('view') === 'skill' ? 'skill' : 'primary',
     repository: repository || '',
     digest: query.get('release') || '',
     file: query.get('file') || '',
@@ -101,6 +105,11 @@ export function Workspace({ client }) {
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [retry, setRetry] = useState(0);
+  // A skill being added, changed or moved: undefined until this program has said
+  // whether it can do that, then null or what AddSkill needs to start.
+  const [skill, setSkill] = useState(client.skills ? undefined : null);
+  const [canAddSkills, setCanAddSkills] = useState(false);
+  const [skillChanges, setSkillChanges] = useState(0);
   const sequence = useRef(0);
   const active = useRef(false);
   const refresh = useCallback(async () => {
@@ -119,6 +128,38 @@ export function Workspace({ client }) {
       sequence.current++;
     };
   }, [refresh, retry]);
+  useEffect(() => {
+    if (!client.skills) return;
+    let live = true;
+    client.skills.pending().then(
+      (review) => {
+        if (!live) return;
+        setCanAddSkills(review !== undefined);
+        setSkill(review ? { request: { review }, command: true } : null);
+        if (review) setLocation((old) => ({ ...old, scope: 'skill' }));
+      },
+      (cause) => {
+        if (!live) return;
+        setSkill(null);
+        setFault(cause.message);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
+  const waiting = Boolean(skill?.command) && !skill.ended;
+  useEffect(() => {
+    // The command in the terminal ends when this page does.
+    if (!waiting) return;
+    window.addEventListener('pagehide', client.skills.leave);
+    return () => window.removeEventListener('pagehide', client.skills.leave);
+  }, [client, waiting]);
+  const installed = useInstalledSkills(client, index);
+  const describePrimary = useCallback(
+    (file) => ({ ...fileInfo(file), origin: originHost(installed, 'primary', file.path) }),
+    [installed],
+  );
   const repositories = index?.repositories?.map((r) => ({
     ...r,
     id: r.path,
@@ -184,11 +225,70 @@ export function Workspace({ client }) {
       if (digest) url.searchParams.set('release', digest);
     }
     if (file) url.searchParams.set('file', file);
+    if (scope === 'skill') url.searchParams.set('view', 'skill');
     window.history.replaceState(window.history.state, '', url);
     setLocation({ scope, repository, digest, file });
     setFault('');
     setNotice('');
     setDialog(null);
+  }
+  function openSkill(request) {
+    const from = location;
+    go('skill');
+    setSkill({ request: { ...request, checkout: from.repository }, from });
+  }
+  function closeSkill(reason) {
+    if (skill?.command) {
+      // The program can be gone already, and then there is nothing left to end.
+      client.skills.close(reason).catch(() => {});
+      setSkill({ ...skill, ended: true });
+      return;
+    }
+    const { scope = 'primary', ...place } = skill?.from || {};
+    setSkill(null);
+    go(scope === 'skill' ? 'primary' : scope, place);
+  }
+  function skillSaved(saved) {
+    setSkill((old) => ({ ...old, saved }));
+    setSkillChanges((n) => n + 1);
+    // Adding to the primary harness selects a new release.
+    refresh().catch(() => {});
+  }
+  function seeSkill({ change, open }) {
+    const file = 'skills/' + change.name + '/SKILL.md';
+    setSkill(null);
+    if (open.place === 'primary') return go('primary', { file });
+    const layer = open.place.startsWith('shared/') ? open.place : 'project';
+    go('repository', { repository: open.path, file: fileKey(layer, file) });
+  }
+  function skillAction({ type, skill: chosen, copies }) {
+    if (type === 'update') openSkill({ replacing: chosen.name });
+    else if (type === 'move') openSkill({ name: chosen.name, place: chosen.place });
+    else setDialog({ type: 'remove-skill', skill: chosen, copies });
+  }
+  async function skillRemoved({ change, undo }) {
+    setSkillChanges((n) => n + 1);
+    go(location.scope, { repository: location.repository });
+    setFault(change.warnings.join(' '));
+    setNotice({
+      text: 'Removed ' + change.name + ' from ' + listNames(change.saved.map((item) => item.title)) + '.',
+      undo: undo && (() => undoRemoval(undo, change.name)),
+    });
+    await refresh().catch((cause) => setFault(cause.message));
+  }
+  async function undoRemoval(id, name) {
+    setBusy(true);
+    try {
+      await client.skills.undo(id);
+      setSkillChanges((n) => n + 1);
+      setNotice(name + ' is back.');
+      await refresh();
+    } catch (cause) {
+      setNotice('');
+      setFault(cause.message);
+    } finally {
+      setBusy(false);
+    }
   }
   function selectFile(path) {
     const url = new URL(window.location.href);
@@ -381,6 +481,7 @@ export function Workspace({ client }) {
         {personal &&
           Boolean(index?.primary || index?.releases.length) &&
           item('Change primary release', () => setDialog({ type: 'choice' }))}
+        {canAddSkills && item('Add a skill', () => openSkill())}
         {index && item('Import release', () => start('import', false))}
         {release && item('Export release', () => exportRelease(release))}
         {release &&
@@ -403,6 +504,10 @@ export function Workspace({ client }) {
         onRepository={onRepository}
         onAddRepository={index ? () => setDialog({ type: 'add' }) : undefined}
         options={options}
+        title={
+          skill?.request?.place ? 'Change where a skill applies' : skill?.request?.replacing ? 'Update a skill' : 'Add a skill'
+        }
+        onClose={skill?.ended ? undefined : () => closeSkill(skill?.saved ? 'done' : 'cancel')}
       >
         {fileScope && draft && (
           <button className="primary" disabled={isBusy} onClick={() => setReviewing(true)}>
@@ -421,18 +526,42 @@ export function Workspace({ client }) {
         {notice && (
           <div className="message" role="status">
             <Check size={17} />
-            <span>{notice}</span>
+            <span>{notice.text || notice}</span>
+            {notice.undo && (
+              <button disabled={isBusy} onClick={notice.undo}>
+                Undo
+              </button>
+            )}
             <button className="icon-only" aria-label="Dismiss message" onClick={() => setNotice('')}>
               <X size={15} />
             </button>
           </div>
         )}
-        {!index && !fault && (
+        {((!index && !fault && location.scope !== 'skill') || (skill === undefined && !fault)) && (
           <p className="bench-empty" role="status">
             Opening harness…
           </p>
         )}
+        {location.scope === 'skill' &&
+          skill !== undefined &&
+          (skill?.ended ? (
+            <section className="skill-upload">
+              <h2>{skill.saved ? 'All done' : 'Nothing was added'}</h2>
+              <p>You can close this page and go back to your terminal or chat.</p>
+            </section>
+          ) : (
+            <AddSkill
+              client={client}
+              request={skill?.request}
+              command={skill?.command}
+              onSaved={skillSaved}
+              onUndone={() => skillSaved(null)}
+              onSee={seeSkill}
+              onClose={closeSkill}
+            />
+          ))}
         {index &&
+          skill !== undefined &&
           fileScope &&
           (primary && personal && !index.primary ? (
             <div className="bench-body">
@@ -463,6 +592,14 @@ export function Workspace({ client }) {
                   changes={here ? draft.changes : undefined}
                   initialPath={location.file}
                   onSelectFile={selectFile}
+                  describeFile={activeDigest === index.primary ? describePrimary : undefined}
+                  banner={
+                    activeDigest === index.primary
+                      ? (path) => (
+                          <SkillOrigin skills={installed} place="primary" path={path} disabled={isBusy} onAction={skillAction} />
+                        )
+                      : undefined
+                  }
                   onChange={(path, text) => {
                     selectFile(path);
                     notebook.edit(
@@ -496,7 +633,7 @@ export function Workspace({ client }) {
           location.scope === 'repository' &&
           (row ? (
             <LocalProject
-              key={row.id}
+              key={row.id + ':' + skillChanges}
               row={row}
               client={client}
               index={index}
@@ -505,6 +642,7 @@ export function Workspace({ client }) {
               onBusy={setBusy}
               onPrimary={openPrimary}
               onRegister={(path) => setDialog({ type: 'register', path })}
+              onSkill={skillAction}
               initialPath={location.file}
               onSelectFile={selectFile}
             />
@@ -583,6 +721,15 @@ export function Workspace({ client }) {
           busy={busy}
           onAction={repositoryAction}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.type === 'remove-skill' && (
+        <RemoveSkill
+          client={client}
+          skill={dialog.skill}
+          copies={dialog.copies}
+          onClose={() => setDialog(null)}
+          onRemoved={skillRemoved}
         />
       )}
       {['add', 'register'].includes(dialog?.type) && (

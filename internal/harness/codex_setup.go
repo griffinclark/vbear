@@ -148,6 +148,10 @@ func nativeCatalogKey(c Catalog) (string, error) {
 	return checksum(raw), nil
 }
 
+// projectContextRequest reaches agents that start without vbear's startup
+// context, which names the project's subharnesses and their skills.
+const projectContextRequest = "Unless this chat already has a vbear startup context, run `vbear harness context` in the project before your first action there and follow it. It lists the project's own rules and the subharnesses that are on, with the skills they add. Read what it names with `vbear harness context --read PATH`, or with the vbear read_document and read_skill tools when they are available."
+
 func (l Library) updateNative(c Catalog, undo, onlyEnrolled bool, sources *registeredSources) error {
 	home, err := codexHome()
 	if err != nil {
@@ -236,7 +240,7 @@ func (l Library) updateNative(c Catalog, undo, onlyEnrolled bool, sources *regis
 		}
 		if len(sources.roots) > 0 {
 			registered, _ := json.Marshal(sources.roots)
-			router = fmt.Sprintf("\n%s\nFor direct Codex sessions, the following registered Git checkout roots use the user's personal vbear harness, %q version %q: %s. When asked which vbear harness is active in one of them, give that name and version. Apply this rule within those checkouts and in a grouping directory whose .agents/skills link resolves to one of their .agents/skills directories. In that scope, read the primary instructions at %q and resolve the portable skills, tools and guidance from that edition. Use the working repository for project.md, project.json, project instructions, repository additions and local work records. An older installed .agent-harness provides its checkout adapter while the selected primary supplies portable guidance.\n%s\n", nativeStart, release.Name, release.Version, registered, filepath.Join(projection, "files", "AGENTS.md"), nativeEnd)
+			router = fmt.Sprintf("\n%s\nFor direct Codex sessions, the following registered Git checkout roots use the user's personal vbear harness, %q version %q: %s. When asked which vbear harness is active in one of them, give that name and version. Apply this rule within those checkouts and in a grouping directory whose .agents/skills link resolves to one of their .agents/skills directories. In that scope, read the primary instructions at %q and resolve the portable skills, tools and guidance from that edition. Use the working repository for project.md, project.json, project instructions, repository additions and local work records. An older installed .agent-harness provides its checkout adapter while the selected primary supplies portable guidance. %s\n%s\n", nativeStart, release.Name, release.Version, registered, filepath.Join(projection, "files", "AGENTS.md"), projectContextRequest, nativeEnd)
 		}
 	}
 	// Dotfile managers link the folder or this file. Edit the real file.

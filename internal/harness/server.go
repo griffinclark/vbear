@@ -46,7 +46,7 @@ func (l Library) api(w http.ResponseWriter, r *http.Request) {
 	route := strings.TrimPrefix(r.URL.Path, apiBase)
 	switch {
 	case r.Method == "GET" && route == "/runtime":
-		result = map[string]bool{"local": true, "layers": true}
+		result = map[string]bool{"local": true, "layers": true, "skills": true}
 	case r.Method == "GET" && route == "":
 		result, err = l.Catalog()
 	case r.Method == "GET" && strings.HasPrefix(route, "/releases/"):
@@ -193,6 +193,10 @@ func (l Library) api(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	sendResult(w, status, result, err)
+}
+
+func sendResult(w http.ResponseWriter, status int, result any, err error) {
 	if err != nil {
 		if errors.Is(err, ErrConflict) {
 			status = http.StatusConflict
@@ -209,7 +213,12 @@ func (l Library) api(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, result)
 }
 
+// Serve runs the editor until ctx ends.
 func (l Library) Serve(ctx context.Context, editor fs.FS, port int, ready func(string) error) error {
+	return l.serve(ctx, editor, port, newSkillDesk(l, nil), ready)
+}
+
+func (l Library) serve(ctx context.Context, editor fs.FS, port int, desk *skillDesk, ready func(string) error) error {
 	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return err
@@ -240,6 +249,10 @@ func (l Library) Serve(ctx context.Context, editor fs.FS, port int, ready func(s
 		cookie, err := r.Cookie(cookieName)
 		if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(session)) != 1 {
 			http.Error(w, "Open the harness editor with vbear harness ui.", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == skillsBase || strings.HasPrefix(r.URL.Path, skillsBase+"/") {
+			desk.api(w, r)
 			return
 		}
 		if r.URL.Path == apiBase || strings.HasPrefix(r.URL.Path, apiBase+"/") {
@@ -280,16 +293,23 @@ func (l Library) Serve(ctx context.Context, editor fs.FS, port int, ready func(s
 	if err = ready("http://" + host + "/open?session=" + url.QueryEscape(session)); err != nil {
 		return err
 	}
-	done := make(chan struct{})
+	done, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(stopped)
 		select {
 		case <-ctx.Done():
-			_ = server.Close()
+			// Let the page get the answer that ended a review.
+			wait, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if server.Shutdown(wait) != nil {
+				_ = server.Close()
+			}
 		case <-done:
 		}
 	}()
-	defer close(done)
 	err = server.Serve(listener)
+	close(done)
+	<-stopped
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

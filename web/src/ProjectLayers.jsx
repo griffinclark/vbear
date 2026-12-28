@@ -4,6 +4,7 @@ import { Dialog } from './Dialog';
 import { FileDiff } from './NotebookReview';
 import { RepositoryWorkbench } from './RepositoryWorkbench';
 import { FileSelector, NewFile, WorkbenchFiles } from './WorkbenchFiles';
+import { originHost, SkillOrigin, useInstalledSkills } from './SkillOrigin';
 import { Switch } from './ui';
 import {
   fileKey,
@@ -17,6 +18,7 @@ import {
   plainDraft,
   projectNames,
 } from './lib/layers';
+import { isSkillSource } from './lib/skills';
 import { validateWorkbenchFile } from './lib/workbenchFiles';
 import './project-layers.css';
 
@@ -183,6 +185,7 @@ function ProjectLayers({
   onBusy,
   onPrimary,
   onRegister,
+  onSkill,
   initialPath,
   onSelectFile,
 }) {
@@ -255,6 +258,13 @@ function ProjectLayers({
     returning.current = false;
   }, [epoch]);
 
+  const installed = useInstalledSkills(client, view);
+  // Where a layer's skills are kept: this project's own rules go by its name.
+  const placeOf = useCallback(
+    (layer) =>
+      layer === 'project' ? view.repository : layer === 'release' ? (view.mode === 'personal' ? 'primary' : '') : layer,
+    [view],
+  );
   const contents = useMemo(
     () =>
       new Map(
@@ -267,10 +277,13 @@ function ProjectLayers({
               .filter((path) => !layer.files.some((file) => file.path === path))
               .map((path) => ({ path, source: layer.id, content: changes.get(path) })),
           ];
-          return [layer.id, { changes, entries: files.map(layerFileInfo) }];
+          const entries = files
+            .filter((file) => !isSkillSource(file.path))
+            .map((file) => ({ ...layerFileInfo(file), origin: originHost(installed, placeOf(layer.id), file.path) }));
+          return [layer.id, { changes, entries }];
         }),
       ),
-    [layers, drafts],
+    [layers, drafts, installed, placeOf],
   );
   const lost = [...drafts].filter(([, item]) => !layers.some((layer) => layer.id === item.layer));
   const current = layers.find((layer) => layer.id === selected.layer);
@@ -535,6 +548,15 @@ function ProjectLayers({
           loadFile={load}
           linkFiles={elsewhere}
           reach={reach(current)}
+          banner={(path) => (
+            <SkillOrigin
+              skills={installed}
+              place={placeOf(current.id)}
+              path={path}
+              disabled={Boolean(switching)}
+              onAction={onSkill}
+            />
+          )}
           onFind={() => {
             finder.current?.scrollIntoView?.({ block: 'center' });
             finder.current?.focus();
@@ -641,14 +663,18 @@ function SaveLayerFile({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(null);
+  // Identical copies that share a project change together. A new file belongs to
+  // the skill or tool around it.
+  const item = draft.path.split('/').slice(0, 2).join('/');
+  const copies = layer?.files.find((file) => file.path.split('/').slice(0, 2).join('/') === item)?.same_in || [];
+  const reached = [...new Set([layer, ...copies].flatMap((one) => one?.projects || []))].sort();
   // The projects this dialog has named. The page rereads itself while it is
   // open, so any other project needs a fresh yes.
-  const [agreed, setAgreed] = useState(layer?.projects || []);
+  const [agreed, setAgreed] = useState(reached);
   const locked = useRef(false);
   if (!layer) return null;
   const issue = validateWorkbenchFile(draft.path, draft.content, draft.before);
   const shared = isShared(layer);
-  const reached = layer.projects || [];
   const added = reached.filter((name) => !agreed.includes(name));
   const listed = reached.filter((name) => agreed.includes(name));
   const reachedNames = projectNames(reached);
@@ -693,7 +719,7 @@ function SaveLayerFile({
     } catch (cause) {
       try {
         const next = await reload();
-        const latest = next?.layers.find((item) => item.id === layer.id)?.projects || [];
+        const latest = next?.layers.find((one) => one.id === layer.id)?.projects || [];
         // The dialog itself asks about projects that were added.
         if (!latest.some((name) => !listed.includes(name))) setError(cause.message);
         if (cause.status === 409)
@@ -723,7 +749,13 @@ function SaveLayerFile({
         {layer.id === 'checkout' && 'Changes this checkout only. Commit the file in Git to share it.'}
         {shared &&
           !added.length &&
-          (names.length ? (
+          (copies.length ? (
+            <>
+              {listNames([layer.title, ...copies.map((copy) => copy.title)])} have the same{' '}
+              {item.split('/')[1]}, so this changes {copies.length > 1 ? 'all of them' : 'both'}. They are on in{' '}
+              <strong>{listNames(names)}</strong>.
+            </>
+          ) : names.length ? (
             <>
               {layer.title} is on in <strong>{listNames(names)}</strong>.
               {names.length > 1 ? ' This changes ' + (names.length === 2 ? 'both' : 'all') + ' of them.' : ''}
@@ -745,7 +777,8 @@ function SaveLayerFile({
       {added.length > 0 && (
         <div className="layer-clash" role="alert">
           <span>
-            {layer.title} is now on in {listNames(reachedNames)}. Saving changes{' '}
+            {listNames([layer.title, ...copies.map((copy) => copy.title)])} {copies.length ? 'are' : 'is'} now on in{' '}
+            {listNames(reachedNames)}. Saving changes{' '}
             {reached.length === 1 ? 'it' : reached.length === 2 ? 'both' : 'all of them'}.
           </span>
           <button type="button" onClick={() => setAgreed(reached)}>

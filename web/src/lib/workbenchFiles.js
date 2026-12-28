@@ -97,6 +97,8 @@ export function validateNewPath(path, existing) {
   )
     return 'This path contains a reserved or invalid name.';
   const lower = path.toLowerCase();
+  if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'skill-source.json')
+    return 'vbear writes this file itself. Choose another name.';
   if (
     parts[0] === 'state' ||
     ['project.md', 'project.json', 'telemetry.json', 'products.json'].includes(lower) ||
@@ -227,7 +229,7 @@ export function replaceRange(text, range, next) {
 
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
 
-function markdownTree(text) {
+export function markdownTree(text) {
   const header = frontmatter(text);
   const offset = header?.end ?? (text.startsWith('\uFEFF') ? 1 : 0);
   return { children: markdownParser.parse(text.slice(offset)).children, offset };

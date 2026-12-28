@@ -76,6 +76,25 @@ it('leaves a switch where it was when the change fails, and says so', async () =
   await waitFor(() => expect(client.projectLayers).toHaveBeenCalledTimes(2));
 });
 
+it('names every identical copy that one edit changes', async () => {
+  const first = fixture();
+  const birch = 'github.com/workshop/birch';
+  const skill = { ...file('shared/python', 'skills/tests/SKILL.md'), same_in: [{ name: 'secure', title: 'Secure code', projects: [birch] }] };
+  first.layers[1] = { ...first.layers[1], on: true, projects: [first.repository], files: [skill] };
+  contents['shared/python:skills/tests/SKILL.md'] = '---\nname: tests\ndescription: Set up tests.\n---\n# Set up tests\n\nUse pytest.';
+  const { client } = setup({ saveLayerFile: vi.fn(async () => first) }, first);
+  fireEvent.click(await screen.findByRole('button', { name: 'tests' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit skill' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit paragraph' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Paragraph' }), { target: { value: 'Use unittest.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review and save' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/Python services and Secure code have the same tests, so this changes both/)).toHaveTextContent('They are on in atlas and birch.');
+  fireEvent.click(dialog.getByRole('button', { name: 'Save for 2 projects' }));
+  await waitFor(() => expect(client.saveLayerFile).toHaveBeenCalled());
+  expect(client.saveLayerFile.mock.lastCall[2].projects).toEqual([first.repository, birch]);
+});
+
 it('ignores an older reading that arrives after a switch', async () => {
   const { client } = setup();
   await python();

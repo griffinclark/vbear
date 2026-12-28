@@ -254,42 +254,53 @@ func (l Library) SharedExtensions() ([]SharedRef, error) {
 // that has the extension on. A nonempty base must equal the current digest, and
 // reach must cover those projects.
 func (l Library) SaveShared(s Shared, base string, reach Reach) (string, error) {
-	digest, err := s.Digest()
-	if err != nil {
-		return "", err
+	digests, err := l.saveSharedTogether([]sharedChange{{s, base}}, reach)
+	return digests[s.Name], err
+}
+
+// sharedChange is a bundle's next version and the digest it was edited from.
+type sharedChange struct {
+	bundle Shared
+	base   string
+}
+
+// saveSharedTogether saves several bundles in one step or none of them, and
+// returns their digests by name. Copies of one skill in subharnesses that a
+// project uses together can only change this way.
+func (l Library) saveSharedTogether(changes []sharedChange, reach Reach) (map[string]string, error) {
+	digests, files, bundles := map[string]string{}, map[string][]byte{}, []Shared{}
+	for _, change := range changes {
+		s := change.bundle
+		digest, err := s.Digest()
+		if err != nil {
+			return digests, err
+		}
+		sort.Slice(s.Files, func(i, j int) bool { return s.Files[i].Path < s.Files[j].Path })
+		data, err := json.MarshalIndent(s, "", "  ")
+		if err != nil {
+			return digests, err
+		}
+		digests[s.Name], files[l.sharedFile(s.Name, digest)] = digest, data
+		bundles = append(bundles, s)
 	}
-	sort.Slice(s.Files, func(i, j int) bool { return s.Files[i].Path < s.Files[j].Path })
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	err = l.writeShared(func(x *sharedIndex) error {
-		current, ok := x.find(s.Name)
-		if base != "" && (!ok || current.Digest != base) {
-			return ErrConflict
-		}
-		if base == "" && ok && current.Digest != digest {
-			return fmt.Errorf("%w: %s is already at %s; pass --base", ErrConflict, s.Name, current.Digest)
-		}
-		users := x.projectsUsing(s.Name)
-		if err := reach.Check(s.Name, users...); err != nil {
+	return digests, l.writeShared(func(x *sharedIndex) error {
+		if err := l.checkShared(*x, changes, digests, reach); err != nil {
 			return err
 		}
-		if err := l.checkUsers(*x, s, users); err != nil {
-			return err
+		for file, data := range files {
+			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+				return err
+			}
+			if err := writeVersion(file, data); err != nil {
+				return err
+			}
 		}
-		file := l.sharedFile(s.Name, digest)
-		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-			return err
+		for _, s := range bundles {
+			x.remove(s.Name)
+			x.Extensions = append(x.Extensions, SharedRef{Name: s.Name, Version: s.Version, Digest: digests[s.Name]})
 		}
-		if err := writeVersion(file, data); err != nil {
-			return err
-		}
-		x.remove(s.Name)
-		x.Extensions = append(x.Extensions, SharedRef{Name: s.Name, Version: s.Version, Digest: digest})
 		return nil
 	})
-	return digest, err
 }
 
 // ReadShared loads and verifies a stored shared extension.
@@ -311,14 +322,62 @@ func (l Library) ReadShared(name, digest string) (Shared, error) {
 	return s, nil
 }
 
-// checkUsers refuses a version that clashes with what a project already has on.
-func (l Library) checkUsers(x sharedIndex, s Shared, users []string) error {
-	for _, id := range users {
-		others, err := l.readActive(x, without(x.Projects[id].On, s.Name))
+// checkSharedChanges reports what saveSharedTogether would refuse.
+func (l Library) checkSharedChanges(changes []sharedChange, reach Reach) error {
+	x, err := l.sharedIndex()
+	if err != nil {
+		return err
+	}
+	digests := map[string]string{}
+	for _, change := range changes {
+		if digests[change.bundle.Name], err = change.bundle.Digest(); err != nil {
+			return err
+		}
+	}
+	return l.checkShared(x, changes, digests, reach)
+}
+
+func (l Library) checkShared(x sharedIndex, changes []sharedChange, digests map[string]string, reach Reach) error {
+	bundles := []Shared{}
+	for _, change := range changes {
+		name := change.bundle.Name
+		current, ok := x.find(name)
+		if !ok && name == PrimaryTarget {
+			return fmt.Errorf("a subharness can't be called %s, because that names the harness for every project; choose another name", name)
+		}
+		if change.base != "" && (!ok || current.Digest != change.base) {
+			return ErrConflict
+		}
+		if change.base == "" && ok && current.Digest != digests[name] {
+			return fmt.Errorf("%w: %s is already at %s; pass --base", ErrConflict, name, current.Digest)
+		}
+		if err := reach.Check(name, x.projectsUsing(name)...); err != nil {
+			return err
+		}
+		bundles = append(bundles, change.bundle)
+	}
+	return l.checkUsers(x, bundles...)
+}
+
+// checkUsers refuses new versions that clash with each other, or with what a
+// project that uses one of them already has on.
+func (l Library) checkUsers(x sharedIndex, next ...Shared) error {
+	for _, id := range sortedNames(x.Projects) {
+		others, active := x.Projects[id].On, []ActiveExtension{}
+		for _, s := range next {
+			if slices.Contains(others, s.Name) {
+				others = without(others, s.Name)
+				active = append(active, ActiveExtension{SharedRef: SharedRef{Name: s.Name}, files: s.Files})
+			}
+		}
+		if len(active) == 0 {
+			continue
+		}
+		unchanged, err := l.readActive(x, others)
 		if err != nil {
 			return err
 		}
-		if err := checkClashes(append(others, ActiveExtension{SharedRef: SharedRef{Name: s.Name}, files: s.Files})); err != nil {
+		if err := checkClashes(append(unchanged, active...)); err != nil {
 			return fmt.Errorf("in %s: %w", id, err)
 		}
 	}
@@ -410,24 +469,48 @@ func (l Library) readActive(x sharedIndex, names []string) ([]ActiveExtension, e
 	return active, nil
 }
 
-// checkClashes refuses two shared extensions that supply the same skill or
-// tool, because neither has a reason to win.
+// checkClashes refuses two shared extensions that supply different copies of a
+// skill or tool, because neither has a reason to win.
 func checkClashes(active []ActiveExtension) error {
-	owner := map[string]string{}
+	type copied struct{ owner, digest string }
+	seen := map[string]copied{}
 	for _, ext := range active {
-		for _, f := range ext.files {
-			parts := strings.SplitN(f.Path, "/", 3)
-			if len(parts) < 2 || parts[0] == "documents" {
-				continue
+		items := suppliedItems(ext.files)
+		for _, item := range sortedNames(items) {
+			other, ok := seen[item]
+			if ok && other.digest != items[item] {
+				return fmt.Errorf("%s and %s both supply %s, and their copies differ; make them the same or switch one off", other.owner, ext.Name, item)
 			}
-			key := strings.ToLower(parts[0] + "/" + parts[1])
-			if other, ok := owner[key]; ok && other != ext.Name {
-				return fmt.Errorf("%s and %s both supply %s; switch one off", other, ext.Name, key)
+			if !ok {
+				seen[item] = copied{ext.Name, items[item]}
 			}
-			owner[key] = ext.Name
 		}
 	}
 	return nil
+}
+
+// suppliedItems maps each skill and tool in a bundle, such as skills/release,
+// to a digest of its files. Two bundles hold the same copy when these match.
+func suppliedItems(bundle []File) map[string]string {
+	files := slices.Clone(bundle)
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	contents := map[string]*strings.Builder{}
+	for _, f := range files {
+		parts := strings.SplitN(f.Path, "/", 3)
+		if len(parts) < 2 || parts[0] == "documents" || isSkillSource(f.Path) {
+			continue // What a skill's file said doesn't change what agents get.
+		}
+		item := strings.ToLower(parts[0] + "/" + parts[1])
+		if contents[item] == nil {
+			contents[item] = &strings.Builder{}
+		}
+		fmt.Fprintf(contents[item], "%s\x00%s\x00", f.Path, documentRevision(f.Content, f.Executable))
+	}
+	items := map[string]string{}
+	for item, content := range contents {
+		items[item] = checksum([]byte(content.String()))
+	}
+	return items
 }
 
 // ResolveRepository returns the identity whose extensions apply to the checkout

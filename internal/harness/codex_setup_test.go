@@ -276,7 +276,7 @@ func TestLaunchMergesExplicitUserInstructionsAndHonorsIgnore(t *testing.T) {
 			t.Fatal(err)
 		}
 		joined := strings.Join(args, " ")
-		if strings.Count(joined, "developer_instructions=") != 1 || !strings.Contains(joined, test.expected) || strings.Contains(joined, test.absent) || !strings.Contains(joined, "selected the vbear primary") {
+		if strings.Count(joined, "developer_instructions=") != 1 || !strings.Contains(joined, test.expected) || strings.Contains(joined, test.absent) || !strings.Contains(joined, "selected the vbear primary") || !strings.Contains(joined, "run `vbear harness context`") {
 			t.Fatal(args)
 		}
 	}

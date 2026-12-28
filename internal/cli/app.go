@@ -35,6 +35,7 @@ var commandDescriptions = []struct{ Name, Description string }{
 	{"init", "Set up vbear here: create your harness, register this project and connect your agents."},
 	{"harness", "Open the harness editor, publish releases and manage projects."},
 	{"run", "Start Claude Code or Codex in this project with your harness."},
+	{"skill", "Add a skill from a file, and list, remove or export skills."},
 	{"tool", "Run a harness tool in this project."},
 	{"version", "Print the vbear version."},
 	{"help", "Show this help."},
@@ -92,6 +93,8 @@ func (a *App) dispatch(ctx context.Context, name string, args []string) error {
 		return a.initCommand(ctx, args)
 	case "harness":
 		return a.harnessCommand(ctx, args)
+	case "skill":
+		return a.skillCommand(ctx, args)
 	case "tool":
 		return a.toolCommand(args)
 	case "run":
@@ -148,6 +151,8 @@ func (a *App) printCommandHelp(name string) bool {
 			fmt.Fprint(a.Out, "\n", harnessHelp, "\n")
 		case "init":
 			fmt.Fprint(a.Out, "\n", initHelp, "\n")
+		case "skill":
+			fmt.Fprint(a.Out, "\n", skillHelp, "\n")
 		case "run":
 			fmt.Fprintln(a.Out, "\nvbear run claude|codex [AGENT ARGUMENTS...]")
 		}

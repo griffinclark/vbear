@@ -185,6 +185,9 @@ func TestScopedManagedRolesAreDiscoveredAndProjected(t *testing.T) {
 	if !slices.Contains(args, plugin) || !slices.Contains(args, "--strict-mcp-config") {
 		t.Fatal(args)
 	}
+	if !strings.Contains(strings.Join(args, " "), projectContextRequest) {
+		t.Fatal("Claude Code is not told to read the project's subharnesses")
+	}
 	rendered := testGet(t, plugin, "agents/copy-editor.md")
 	if !strings.Contains(rendered, "tools: Read, Glob, Grep") || !strings.HasSuffix(rendered, source) {
 		t.Fatal(rendered)

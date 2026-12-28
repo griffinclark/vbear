@@ -42,6 +42,8 @@ To edit the files yourself, open the editor in your browser:
 vbear harness ui
 ```
 
+You can also [add a skill that someone published](docs/guide.md#add-a-skill-from-a-file). You read it and choose which projects get it before vbear saves anything.
+
 ## What it changes on your computer
 
 | Where | What | When |

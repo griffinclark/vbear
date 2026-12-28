@@ -48,14 +48,14 @@ function SourceExcerpt({ label, text }) {
   </details>;
 }
 
-export function FileDiff({ before, after, previousLabel = 'Published text' }) {
+export function FileDiff({ before, after, previousLabel = 'Published text', nextLabel }) {
   const diff = useMemo(() => compare(before, after), [before, after]);
   if (!diff.hunks) return <div className="review-large-diff">
     <small>Changed text from line {diff.offset + 1}</small>
     <SourceExcerpt label={previousLabel} text={diff.before} />
-    <SourceExcerpt label="Draft text" text={diff.after} />
+    <SourceExcerpt label={nextLabel || 'Draft text'} text={diff.after} />
   </div>;
-  return <div className="review-patch" role="region" tabIndex={0} aria-label={previousLabel + ' compared with your draft'}>
+  return <div className="review-patch" role="region" tabIndex={0} aria-label={previousLabel + ' compared with ' + (nextLabel || 'your draft')}>
     {diff.hunks.map((hunk, i) => <div key={i}>
       <div className="review-lines">Line {diff.offset + Math.max(1, hunk.newStart || hunk.oldStart)}</div>
       {hunk.lines.map((line, j) => <div key={j} className={'review-line ' + (line[0] === '+' ? 'added' : line[0] === '-' ? 'removed' : '')}>

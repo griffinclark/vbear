@@ -41,7 +41,7 @@ vbear harness codex-model [MODEL|--clear]
 vbear harness config [DIRECTORY] [--on NAME,...] [--off NAME,...] [--also REPOSITORY]
 vbear harness subharness list|show|export|save|delete|restore ...
 vbear harness extension show|import|export ...
-vbear harness context [DIRECTORY]
+vbear harness context [DIRECTORY] [--read PATH]
 vbear harness state-dir [DIRECTORY]
 vbear harness test-tools [--node-project DIRECTORY] [DIRECTORY | --release EXPORTED_DIRECTORY]
 vbear harness agent-setup [--binary PATH]
@@ -107,16 +107,8 @@ func (a *App) harnessCommand(ctx context.Context, args []string) error {
 		}
 		return l.Serve(ctx, files, *port, func(link string) error {
 			fmt.Fprintln(a.Out, "Open vbear on this computer:", link)
-			if *noOpen {
-				return nil
-			}
-			open := a.OpenURL
-			if open == nil {
-				open = openBrowser
-			}
-			// The link above still works on a machine without a browser.
-			if err := open(link); err != nil {
-				fmt.Fprintln(a.Err, "Could not open a browser. Open the link above yourself.")
+			if !*noOpen {
+				a.openLink(link)
 			}
 			return nil
 		})
@@ -296,6 +288,18 @@ func (a *App) humanHarnessStatus(local harness.Catalog) error {
 	}
 	_, err := fmt.Fprintf(a.Out, "Primary     %s\nLocal head  %s\n", local.Primary, describeHarnessHead(local))
 	return err
+}
+
+// openLink opens a link that was just printed. The printed link still works on a
+// machine without a browser.
+func (a *App) openLink(link string) {
+	open := a.OpenURL
+	if open == nil {
+		open = openBrowser
+	}
+	if err := open(link); err != nil {
+		fmt.Fprintln(a.Err, "Could not open a browser. Open the link above yourself.")
+	}
 }
 
 // openBrowser hands the link to the desktop's default browser.

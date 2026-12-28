@@ -29,6 +29,12 @@ export function createLibraryClient() {
   const post = (path, body) => request(path, { method: 'POST', body });
   const repository = (action, body) => post('/repositories/' + action, body);
   let runtime;
+  const about = () => (runtime ??= request('/runtime').catch((cause) => { runtime = undefined; throw cause; }));
+  // The program that vbear skill add started ends by itself.
+  const skill = (route, body) => post('/skills/' + route, body).catch((cause) => {
+    if (cause.status) throw cause;
+    throw new Error('vbear isn’t running anymore. Run vbear harness ui to open it again.');
+  });
   return {
     index: () => request(''),
     read: (digest) => request('/releases/' + encodeURIComponent(digest)),
@@ -43,12 +49,24 @@ export function createLibraryClient() {
       repository('save-document', { path, file, content, base: revision, executable }),
     // Null when the vbear program that serves this page has no project layers.
     projectLayers: async (path) => {
-      runtime ??= request('/runtime').catch((cause) => { runtime = undefined; throw cause; });
-      return (await runtime).layers ? repository('layers', { path }) : null;
+      return (await about()).layers ? repository('layers', { path }) : null;
     },
     readLayerFile: (path, layer, file) => repository('layers/document', { path, layer, file }),
     switchLayers: (path, seen, on, off) => repository('layers/switch', { path, repository: seen, on, off }),
     saveLayerFile: (path, seen, edit) => repository('layers/save', { path, repository: seen, ...edit }),
+    skills: {
+      // The file that vbear skill add asks about: null when there is none, and
+      // undefined when this program can't add skills.
+      pending: async () => ((await about()).skills ? request('/skills/pending') : undefined),
+      list: async () => ((await about()).skills ? (await request('/skills')).skills : []),
+      preview: (file) => skill('preview', file),
+      add: (choice) => skill('add', choice),
+      remove: (name, targets) => skill('remove', { name, targets }),
+      undo: (id) => skill('undo', { id }),
+      close: (reason) => skill('close', { reason }),
+      // The page is going away, or reloading.
+      leave: () => navigator.sendBeacon(base + '/skills/close', new Blob([JSON.stringify({ reason: 'leave' })], { type: 'application/json' })),
+    },
   };
 }
 

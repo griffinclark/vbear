@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Check, ChevronDown, FolderGit2, MoreHorizontal, Plus } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, FolderGit2, MoreHorizontal, Package, Plus, X } from 'lucide-react';
 import { Brand } from './Brand';
 import { Dialog } from './Dialog';
 
@@ -13,6 +13,8 @@ export function WorkbenchHeader({
   onAddRepository,
   children,
   options,
+  title,
+  onClose,
 }) {
   const [menu, setMenu] = useState('');
   function choose(action) {
@@ -29,6 +31,25 @@ export function WorkbenchHeader({
           : scope === 'installations'
             ? 'Installed releases'
             : 'Primary harness';
+  if (scope === 'skill')
+    return (
+      <header className="workbench-head">
+        <Brand />
+        <span className="workbench-divider" aria-hidden="true" />
+        <h1 className="scope-title">
+          <Package size={16} aria-hidden="true" />
+          <span>{title}</span>
+        </h1>
+        <div className="workbench-actions">
+          {onClose && (
+            <button className="text-button" onClick={onClose}>
+              <X size={16} aria-hidden="true" />
+              Close
+            </button>
+          )}
+        </div>
+      </header>
+    );
   const Icon = scope === 'repository' ? FolderGit2 : BookOpen;
   return (
     <header className="workbench-head">

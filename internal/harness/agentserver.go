@@ -119,20 +119,25 @@ func (sel Selection) dispatch(tool string, args map[string]string) (map[string]a
 			}
 		}
 		out["repository_skills"], out["extension_skills"] = repo, shared
+		descriptions := map[string]string{}
+		for name := range skills {
+			descriptions[name] = skillDescription(files[skillPath(name)].Content)
+		}
+		out["descriptions"] = descriptions
 		return out, nil
 	case "read_skill":
 		name := args["name"]
 		if _, ok := sel.Skills()[name]; !ok {
 			return nil, errors.New("unknown skill for this harness. Call list_skills")
 		}
-		p := "skills/" + name + "/SKILL.md"
+		p := skillPath(name)
 		out["path"], out["source"], out["content"] = p, files[p].Source, files[p].Content
 		return out, nil
 	case "list_documents":
 		prefix := args["prefix"]
 		paths := []string{}
 		for p := range files {
-			if strings.HasPrefix(p, prefix) {
+			if strings.HasPrefix(p, prefix) && !isSkillSource(p) {
 				paths = append(paths, p)
 			}
 		}
@@ -187,11 +192,57 @@ func (l Library) HookContext(workspace string) string {
 			b.WriteString("\n")
 		}
 	}
+	b.WriteString(sel.addedSkills())
 	if tools, ok := data["tools"].([]string); ok && len(tools) > 0 {
 		fmt.Fprintf(&b, "Harness tools (run with `vbear tool NAME`): %s\n", strings.Join(tools, ", "))
 	}
 	fmt.Fprintf(&b, "%s\n\n%s", data["guidance"], data["instructions"])
 	return b.String()
+}
+
+const (
+	maxAddedSkills      = 20
+	maxSkillDescription = 200
+)
+
+// addedSkills lists the skills that this project has beyond the general
+// harness. An agent finds a skill by its description, and Claude Code and Codex
+// list only the general harness's skills themselves.
+func (sel Selection) addedSkills() string {
+	files, skills, names := sel.Files(), sel.Skills(), []string{}
+	for _, name := range sortedKeys(skills) {
+		if skills[name] != "primary" {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Skills added for this project (read_skill NAME before using one):\n")
+	for i, name := range names {
+		if i == maxAddedSkills {
+			fmt.Fprintf(&b, "- and %d more; call list_skills to see them\n", len(names)-i)
+			break
+		}
+		b.WriteString("- " + name)
+		if text := []rune(skillDescription(files[skillPath(name)].Content)); len(text) > maxSkillDescription {
+			b.WriteString(": " + strings.TrimSpace(string(text[:maxSkillDescription])) + "…")
+		} else if len(text) > 0 {
+			b.WriteString(": " + string(text))
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func skillPath(name string) string { return "skills/" + name + "/SKILL.md" }
+
+// skillDescription returns a skill's description on one line. It is empty when
+// the file has none.
+func skillDescription(content string) string {
+	header, _ := parseSkillHeader(content)
+	return strings.Join(strings.Fields(header.Description), " ")
 }
 
 // ServeAgentHook reads a SessionStart payload and writes the hook response.

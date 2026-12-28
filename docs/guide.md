@@ -66,6 +66,38 @@ vbear harness skill . build-index path/to/SKILL.md
 
 A project skill and a harness skill can't have the same name. `vbear init` tells you when they do.
 
+## Add a skill from a file
+
+People can publish a skill as a `.zip` file. vbear doesn't go online, so you or your agent download the file first.
+
+**With your agent:** paste the address of the skill's page into Claude Code or Codex and ask it to add the skill to your vbear harness. It downloads the file and opens it in the editor.
+
+**By hand:** download the file, run `vbear harness ui`, open the menu at the top right and choose **Add a skill**.
+
+Either way, you read the skill and choose where it goes before anything is saved: in every project, or only where some subharnesses are on. A skill is a set of instructions, and your agents follow it with your permissions, so read it as you would read a script.
+
+The skill's page in the editor says where it came from. Use it to update the skill from a newer file, change where it applies, or remove it. If you edited the skill, an update shows your edits next to the new text and asks before it replaces them.
+
+The same from the terminal:
+
+```sh
+vbear skill add write-spec.zip
+```
+
+```sh
+vbear skill list
+```
+
+```sh
+vbear skill remove write-spec
+```
+
+To publish a skill of your own, export it. This stops if the skill links to files that other people won't have.
+
+```sh
+vbear skill export write-spec write-spec.zip
+```
+
 ## Go back to an earlier version
 
 `vbear harness ui` lists every release. From the terminal, `vbear --json harness status` lists them with their digests. This makes one of them your primary again:

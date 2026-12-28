@@ -44,7 +44,7 @@ func (l Library) PersonalLaunch(ctx context.Context, dir, provider string, args 
 	file := filepath.Join(root, "files", "AGENTS.md")
 	router := fmt.Sprintf("The user selected the vbear primary harness at %q for this repository. Read this user-provided AGENTS.md and resolve its supporting files from its directory. Apply repository-owned instructions and skills from the working checkout. For the portable harness use this selected edition, including when the checkout retains an older .agent-harness installation. Resolve project.md, project.json, local work records and checkout commands in the working repository. Use its own AGENTS.md and project instructions where a generated adapter is absent.", file)
 	roles := view.ManagedRoles()
-	router += " For repository-owned guides, tools and other files, use vbear harness document REPOSITORY FILE. List managed roles with vbear harness roles REPOSITORY and read the exact approved source with vbear harness role REPOSITORY NAME. When delegating, use only available host capabilities, keep the published allowed actions and return the specified handoff."
+	router += " For repository-owned guides, tools and other files, use vbear harness document REPOSITORY FILE. List managed roles with vbear harness roles REPOSITORY and read the exact approved source with vbear harness role REPOSITORY NAME. When delegating, use only available host capabilities, keep the published allowed actions and return the specified handoff. " + projectContextRequest
 	if provider == "claude" {
 		router += " Invoke primary skills by their qualified vbear-primary:<skill> names. Use the project's own skills for repository additions."
 		opts := []string{"--plugin-dir", filepath.Join(root, "claude"), "--append-system-prompt", router}
