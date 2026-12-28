@@ -180,6 +180,12 @@ export function hiddenText(skill) {
   for (const item of skill.hidden) note(item.path, item.line, item.kind);
   const folder = 'skills/' + skill.name + '/';
   const files = skill.files.map((file) => ({ path: folder + file.path, content: file.content }));
+  // A table of contents asks for the same file once for each heading.
+  const known = new Map();
+  const anchorsOf = (path) => {
+    if (!known.has(path)) known.set(path, anchors(markdownTree(files.find((item) => item.path === path).content).children));
+    return known.get(path);
+  };
   for (const file of skill.files) {
     if (!/\.md$/i.test(file.path)) continue;
     const { children, offset } = markdownTree(file.content);
@@ -189,7 +195,7 @@ export function hiddenText(skill) {
       const [, query, anchor] = /^[^?#]*(\?[^#]*)?#?([^]*)$/.exec(url);
       if (!path || query) return false;
       const name = decoded(anchor);
-      return !wordy(name) || anchors(markdownTree(files.find((item) => item.path === path).content).children).has(name);
+      return !wordy(name) || anchorsOf(path).has(name);
     };
     for (const [node, kind] of leftOut(children, opens)) note(file.path, before + node.position.start.line, kind);
   }

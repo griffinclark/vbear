@@ -245,6 +245,13 @@ func claudeSkillStub(content, name, body string) (string, error) {
 	// description for the text of the skill, where commands run. So the settings
 	// have no two hyphens in a row.
 	line := func(key, value string) string {
+		// YAML has no raw form for these characters.
+		value = strings.Map(func(r rune) rune {
+			if r == 0x7f || r >= 0x80 && r < 0xa0 && r != 0x85 || r == 0xfffe || r == 0xffff {
+				return -1
+			}
+			return r
+		}, value)
 		quoted := tomlString(strings.Join(strings.Fields(value), " "))
 		return key + ": " + strings.ReplaceAll(quoted, "--", `-\x2d`) + "\n"
 	}

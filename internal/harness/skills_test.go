@@ -486,6 +486,21 @@ func TestDescriptionCantLeaveItsEntry(t *testing.T) {
 	}
 }
 
+func TestDescriptionReadsBackFromItsEntry(t *testing.T) {
+	for source, want := range map[string]string{
+		`"Tidy\x7f \x85files\uFFFE"`: "Tidy files",
+		`'Say "hi" \ é 日本 👩‍💻'`:      `Say "hi" \ é 日本 👩‍💻`,
+	} {
+		entry, err := claudeSkillStub("---\ndescription: "+source+"\n---\nBody\n", "tidy", "The body.\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if header, err := parseSkillHeader(entry); err != nil || header.Description != want {
+			t.Errorf("%s became %q: %v", source, header.Description, err)
+		}
+	}
+}
+
 func TestEditReachesEveryIdenticalCopy(t *testing.T) {
 	a, repo := layersFixture(t)
 	switchOn(t, a.l, tideCharts, "open-source")

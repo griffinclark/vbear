@@ -163,6 +163,15 @@ describe('what a file says and hides', () => {
     expect(settingsLines({ path: 'SKILL.md', content })).toBe(2);
   });
 
+  it('reads a long file with a table of contents once', () => {
+    const titles = Array.from({ length: 150 }, (_, i) => 'Step number ' + i + ' of the plan');
+    const link = (title) => '- [' + title + '](#' + title.toLowerCase().replaceAll(' ', '-') + ')';
+    const content = [...titles.map(link), ...titles.map((title) => '\n## ' + title + '\n\n' + 'Text. '.repeat(100))].join('\n');
+    const start = performance.now();
+    expect(hiddenText(skill({ files: [{ path: 'SKILL.md', content }] }))).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it('names characters that are not drawn, but keeps joined emoji', () => {
     expect(visibleParts('a\u200bb')).toEqual([{ text: 'a' }, { code: 'U+200B' }, { text: 'b' }]);
     expect(visibleParts('\u{e0041}')).toEqual([{ code: 'U+E0041' }]);
