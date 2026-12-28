@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 const agentGuidance = "Apply the selected vbear operating instructions in this workspace. Resolve portable " +
@@ -155,8 +156,67 @@ func (sel Selection) dispatch(tool string, args map[string]string) (map[string]a
 	return nil, errors.New("unknown vbear tool")
 }
 
-// HookContext renders the SessionStart context for workspace.
+// Claude Code replaces a hook's context with a short preview above 10,000
+// characters, so it runs one hook for each part. Codex takes the whole context
+// from one hook that raises its own limit, which it counts in tokens of about
+// 4 bytes. Sizes here are bytes, which are never fewer than characters.
+const (
+	hookParts      = 4
+	hookPartSize   = 9800
+	hookHeaderSize = 200
+	codexHookLimit = hookParts * hookPartSize / 4
+)
+
+const hookCutNote = "\n\nThe startup context is cut here because it is too long. Required before acting: call get_harness and read the rest of the instructions."
+
+// splitContext cuts text into at most hookParts parts that join back into it,
+// between paragraphs or lines where it can. Text beyond the last part gives way
+// to a note that says how to read it.
+func splitContext(text string) []string {
+	if len(text) <= hookPartSize {
+		return []string{text}
+	}
+	const room = hookPartSize - hookHeaderSize
+	cut := func(s string, size int) int {
+		for _, end := range []string{"\n\n", "\n"} {
+			if i := strings.LastIndex(s[:size], end); i > size/2 {
+				return i + len(end)
+			}
+		}
+		for size > 0 && !utf8.RuneStart(s[size]) {
+			size--
+		}
+		return size
+	}
+	parts := []string{}
+	for len(text) > room {
+		if len(parts) == hookParts-1 {
+			return append(parts, text[:cut(text, room-len(hookCutNote))]+hookCutNote)
+		}
+		i := cut(text, room)
+		parts, text = append(parts, text[:i]), text[i:]
+	}
+	return append(parts, text)
+}
+
+// HookContext returns the SessionStart context that agents receive in workspace.
 func (l Library) HookContext(workspace string) string {
+	return strings.Join(splitContext(l.startupContext(workspace)), "")
+}
+
+// hookPart returns one numbered part of the context, or "" past the last one.
+func (l Library) hookPart(workspace string, part int) string {
+	parts := splitContext(l.startupContext(workspace))
+	if part > len(parts) {
+		return ""
+	}
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return fmt.Sprintf("Part %d of %d of the vbear startup context. Each part is a separate message and may arrive out of order. Apply all of them.\n\n%s", part, len(parts), parts[part-1])
+}
+
+func (l Library) startupContext(workspace string) string {
 	sel, err := l.Select(workspace)
 	var data map[string]any
 	if err == nil {
@@ -173,7 +233,7 @@ func (l Library) HookContext(workspace string) string {
 	if _, ok := data["project_instructions"].(string); ok {
 		b.WriteString("Required before acting: read this repository's project rules with read_document path project.md (the instructions below call it the project contract).\n")
 	}
-	// Hosts may preview only the start of a long context, so this stays near the top.
+	// This stays near the top because it changes how to read the rest.
 	if len(sel.Extensions) > 0 {
 		b.WriteString("Shared extensions on for this project. Where rules differ, the project's own rules win, then these, then the general harness below:\n")
 		for _, ext := range sel.Extensions {
@@ -197,7 +257,8 @@ func (l Library) HookContext(workspace string) string {
 // ServeAgentHook reads a SessionStart payload and writes the hook response.
 // It never fails the host's session start: unreadable input falls back to the
 // process working directory, and selection errors become the context text.
-func (l Library) ServeAgentHook(in io.Reader, out io.Writer) error {
+// Part 0 is the whole context.
+func (l Library) ServeAgentHook(in io.Reader, out io.Writer, part int) error {
 	data, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	var payload map[string]any
 	if len(strings.TrimSpace(string(data))) > 0 {
@@ -210,8 +271,14 @@ func (l Library) ServeAgentHook(in io.Reader, out io.Writer) error {
 	if workspace == "" || !filepath.IsAbs(workspace) {
 		workspace, _ = os.Getwd()
 	}
+	var text string
+	if part == 0 {
+		text = l.HookContext(workspace)
+	} else if text = l.hookPart(workspace, part); text == "" {
+		return nil
+	}
 	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName": "SessionStart", "additionalContext": l.HookContext(workspace)}})
+		"hookEventName": "SessionStart", "additionalContext": text}})
 }
 
 type agentSession struct {

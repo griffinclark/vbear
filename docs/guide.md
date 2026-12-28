@@ -15,7 +15,7 @@ A **harness** is a set of text files. `AGENTS.md` holds the rules for every task
 
 Each saved version is a **release**. Releases never change, so every edit makes a new one. The release your agents use is your **primary**.
 
-`vbear harness context .` prints what an agent receives in the current project.
+`vbear harness context .` prints what an agent receives in the current project. That can be up to about 38,000 characters. If your rules are longer, the text ends by telling the agent to read the rest, so keep `AGENTS.md` short and put details in skills.
 
 An open chat keeps the rules it started with. Open a new chat after a change.
 

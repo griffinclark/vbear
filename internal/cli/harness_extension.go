@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -105,7 +106,14 @@ func (a *App) harnessAgentCommand(l harness.Library, command string, args []stri
 	case "mcp":
 		return l.ServeAgentMCP(a.In, a.Out)
 	case "hook":
-		return l.ServeAgentHook(a.In, a.Out)
+		part := 0
+		if len(args) == 2 && args[0] == "--part" {
+			part, _ = strconv.Atoi(args[1])
+		}
+		if len(args) > 0 && part < 1 {
+			return errors.New("usage: vbear harness hook [--part NUMBER]")
+		}
+		return l.ServeAgentHook(a.In, a.Out, part)
 	case "context":
 		dir := ""
 		if len(args) == 1 {
