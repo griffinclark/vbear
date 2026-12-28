@@ -266,13 +266,13 @@ func (a *App) printSkillOutcome(pkg harness.SkillPackage, outcome harness.SkillO
 	}
 	warnings := append([]string{}, outcome.Change.Warnings...)
 	if n := len(pkg.Hidden); n > 0 {
-		warnings = append(warnings, fmt.Sprintf("The skill has %d lines with text that is easy to miss, such as comments or invisible characters.", n))
+		warnings = append(warnings, fmt.Sprintf("The skill has %s with text that is easy to miss, such as comments or invisible characters.", count(n, "line")))
 	}
 	if len(pkg.AllowedTools) > 0 || pkg.UnclearTools {
 		warnings = append(warnings, "The skill asks to use tools without checking with the user. vbear doesn't allow that.")
 	}
 	if n := len(pkg.Scripts); n > 0 {
-		warnings = append(warnings, fmt.Sprintf("The skill has %d scripts. vbear gives them to agents as text and doesn't run them.", n))
+		warnings = append(warnings, fmt.Sprintf("The skill has %s. vbear gives scripts to agents as text and doesn't run them.", count(n, "script")))
 	}
 	if a.JSON {
 		return a.printHarness(map[string]any{"status": outcome.Status, "name": pkg.Name, "version": pkg.Version, "source": pkg.Source,
