@@ -98,6 +98,7 @@ type SavedSkill struct {
 	Removed  bool     `json:"removed,omitempty"`
 	Before   string   `json:"before"`
 	After    string   `json:"after"`
+	off      bool     // a removed project's own rules were switched off
 	current  string   // the newest release before a change to the primary harness
 }
 
@@ -315,6 +316,22 @@ func (l Library) ReviewSkill(pkg SkillPackage, here string, selected []string) (
 	return review, nil
 }
 
+// Overrides names the chosen places whose projects would use the skill instead
+// of a different one with the same name in the primary harness.
+func (r SkillReview) Overrides(ids []string) []string {
+	titles := []string{}
+	primary := slices.IndexFunc(r.Places, func(p SkillPlace) bool { return p.Kind == "primary" })
+	if primary < 0 || r.Places[primary].Copy == nil || r.Places[primary].Copy.Same {
+		return titles
+	}
+	for _, place := range r.Places {
+		if place.Kind != "primary" && slices.Contains(ids, place.ID) {
+			titles = append(titles, place.Title)
+		}
+	}
+	return titles
+}
+
 // InstalledSkills lists the skills that came from a file, in every place.
 func (l Library) InstalledSkills() ([]InstalledSkill, error) {
 	installed := []InstalledSkill{}
@@ -509,7 +526,9 @@ func (l Library) saveSkill(change *SkillChange, places []SkillPlace, targets []S
 		if len(extension.Files) > 0 {
 			digest, err = l.SaveExtension(extension, saved[i].Before)
 		} else {
-			_, err = l.DeleteSubharness(extension.Repository, Reach{Here: extension.Repository})
+			var gone DeletedSubharness
+			gone, err = l.deleteProjectRules(extension.Repository, saved[i].Before, Reach{Here: extension.Repository})
+			saved[i].off = len(gone.Projects) == 0
 		}
 		if err = change.note(err); err != nil {
 			return partly(err)
@@ -607,6 +626,11 @@ func (l Library) UndoSkill(change SkillChange) (SkillChange, error) {
 	for _, s := range others {
 		if err := undone.note(l.writeCatalog(func(c *Catalog) error { return l.undoInCatalog(c, s) })); err != nil {
 			return undone, err
+		}
+		if s.off {
+			if err := l.writeShared(func(x *sharedIndex) error { x.switchProject(s.Place, true); return nil }); err != nil {
+				return undone, err
+			}
 		}
 	}
 	for _, s := range change.Saved {

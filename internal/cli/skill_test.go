@@ -175,6 +175,12 @@ func TestSkillAddKeepsAnOwnSkill(t *testing.T) {
 	c.ok("Theirs", "harness", "context", "--read", "skills/write-spec/SKILL.md")
 }
 
+func TestSkillAddSaysWhenItOverridesThePrimarySkill(t *testing.T) {
+	c, _ := skillCLIFixture(t)
+	c.ok("Added write-spec 1.0 to Primary harness", "skill", "add", skillZip(t, "1.0", "One"), "--to", "primary", "--yes", "--also", "all")
+	c.ok("is on, agents now use this write-spec instead of the one in the primary harness.", "skill", "add", skillZip(t, "1.1", "Two"), "--to", "project", "--yes")
+}
+
 func TestSkillAddWaitsForTheEditor(t *testing.T) {
 	c, _ := skillCLIFixture(t)
 	assets := t.TempDir()

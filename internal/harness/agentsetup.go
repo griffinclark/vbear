@@ -228,17 +228,25 @@ func (l Library) claudeSkillStubs() (map[string]string, error) {
 		if name == "harness" || !validSkillName(name) {
 			continue
 		}
-		header, err := parseSkillHeader(skill.Content)
-		if err != nil {
+		if stubs[name], err = claudeSkillStub(skill.Content, name, fmt.Sprintf(skillStubBody, name)); err != nil {
 			return nil, fmt.Errorf("primary skill %s: %w", name, err)
 		}
-		front, err := yaml.Marshal(map[string]string{"name": name, "description": strings.TrimSpace(header.Description)})
-		if err != nil {
-			return nil, err
-		}
-		stubs[name] = "---\n" + string(front) + "---\n\n" + skillStubMarker + "\n\n" + fmt.Sprintf(skillStubBody, name)
 	}
 	return stubs, nil
+}
+
+// claudeSkillStub returns an entry with the name and description of a skill and
+// nothing else that its author wrote.
+func claudeSkillStub(content, name, body string) (string, error) {
+	header, err := parseSkillHeader(content)
+	if err != nil {
+		return "", err
+	}
+	front, err := yaml.Marshal(map[string]string{"name": name, "description": strings.TrimSpace(header.Description)})
+	if err != nil {
+		return "", err
+	}
+	return "---\n" + string(front) + "---\n\n" + skillStubMarker + "\n\n" + body, nil
 }
 
 // removeStaleStubs deletes generated entries for skills no longer in the

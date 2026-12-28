@@ -1,3 +1,4 @@
+import { fileLink } from './harness';
 import { listNames, projectNames } from './layers';
 import { frontmatter, markdownTree } from './workbenchFiles';
 
@@ -56,7 +57,88 @@ const hiddenKinds = {
   comment: 'a comment',
   invisible: 'characters that aren’t drawn',
   html: 'HTML',
+  link: 'a link’s address',
+  title: 'a link’s title',
+  image: 'an image’s address',
+  definition: 'a link that isn’t used',
+  footnote: 'a footnote that isn’t used',
+  code: 'text next to a code block’s language',
+  cell: 'a table cell without a column',
 };
+
+// Tags with nothing to read in them.
+const plainTag =
+  /^<\/?(?:a|abbr|b|blockquote|br|center|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|section|small|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var|wbr)\s*\/?>$/i;
+
+const plainText = (node) => (node.value ?? node.alt ?? '') + (node.children || []).map(plainText).join('');
+
+/** The parts of a Markdown file that Page view drops, as [node, kind] pairs. */
+function leftOut(children, opens) {
+  const found = [];
+  const definitions = new Map();
+  const footnotes = new Map();
+  const collect = (node) => {
+    const known = node.type === 'definition' ? definitions : node.type === 'footnoteDefinition' ? footnotes : null;
+    // The first one with a name counts, as on the page.
+    if (known && !known.has(node.identifier)) known.set(node.identifier, node);
+    node.children?.forEach(collect);
+  };
+  children.forEach(collect);
+  const used = new Set();
+  const address = (node, url, title) => {
+    // Pointing at a web link shows its address. Other links that go nowhere, and links without text, show nothing.
+    if (!plainText(node).trim() || !(/^https?:\/\//i.test(url) || opens(url))) found.push([node, 'link']);
+    if (title) found.push([node, 'title']);
+  };
+  const visit = (node, columns) => {
+    switch (node.type) {
+      case 'definition':
+      case 'footnoteDefinition':
+        return;
+      case 'html':
+        if (!plainTag.test(node.value.trim())) found.push([node, 'html']);
+        break;
+      case 'code':
+        if (node.meta || (node.lang && !/^[\w+#.-]{1,20}$/.test(node.lang))) found.push([node, 'code']);
+        break;
+      case 'link':
+        address(node, node.url, node.title);
+        break;
+      case 'linkReference': {
+        const target = definitions.get(node.identifier);
+        used.add(target);
+        if (target) address(node, target.url, target.title);
+        break;
+      }
+      case 'image':
+      case 'imageReference':
+        found.push([node, 'image']);
+        break;
+      case 'footnoteReference': {
+        const note = footnotes.get(node.identifier);
+        if (note && !used.has(note)) {
+          used.add(note);
+          note.children.forEach((child) => visit(child));
+        }
+        break;
+      }
+      case 'tableRow':
+        node.children.slice(columns).forEach((cell) => found.push([cell, 'cell']));
+        node.children.slice(0, columns).forEach((cell) => visit(cell));
+        return;
+      default:
+    }
+    node.children?.forEach((child) => visit(child, node.type === 'table' ? node.align.length : undefined));
+  };
+  children.forEach((child) => visit(child));
+  const unused = (node) => {
+    if (node.type === 'definition' && !used.has(node)) found.push([node, 'definition']);
+    else if (node.type === 'footnoteDefinition' && !used.has(node)) found.push([node, 'footnote']);
+    else node.children?.forEach(unused);
+  };
+  children.forEach(unused);
+  return found;
+}
 
 /** Text that the Page view leaves out, which an agent still reads. */
 export function hiddenText(skill) {
@@ -66,17 +148,14 @@ export function hiddenText(skill) {
     if (!found.has(key)) found.set(key, { path, line, what: hiddenKinds[kind] || kind });
   };
   for (const item of skill.hidden) note(item.path, item.line, item.kind);
+  const folder = 'skills/' + skill.name + '/';
+  const files = skill.files.map((file) => ({ path: folder + file.path }));
   for (const file of skill.files) {
     if (!/\.md$/i.test(file.path)) continue;
     const { children, offset } = markdownTree(file.content);
     const before = file.content.slice(0, offset).split('\n').length - 1;
-    const visit = (node) => {
-      // A bare tag such as <br> has nothing to read in it.
-      if (node.type === 'html' && !/^<\/?[a-z][a-z0-9-]*\s*\/?>$/i.test(node.value.trim()))
-        note(file.path, before + node.position.start.line, 'html');
-      node.children?.forEach(visit);
-    };
-    children.forEach(visit);
+    const opens = (url) => Boolean(fileLink(folder + file.path, url, files));
+    for (const [node, kind] of leftOut(children, opens)) note(file.path, before + node.position.start.line, kind);
   }
   const order = skill.files.map((file) => file.path);
   return [...found.values()].sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path) || a.line - b.line);
@@ -157,6 +236,8 @@ export function planSentence(review, plan, where, moving) {
     if (own.length) said.push('Where ' + titles(own) + (own.length > 1 ? ' are' : ' is') + ' on, agents keep using the ' + name + ' there.');
   } else if (plan.reach.length) said.push('New chats in ' + listNames(plan.reach) + ' can use it.');
   else said.push(titles(plan.wanted) + (plan.wanted.length > 1 ? ' aren’t' : ' isn’t') + ' on in any project yet, so no chat gets it until you switch it on.');
+  if (!plan.all && plan.adding.length && primary.copy && !has(primary) && !plan.removing.includes(primary))
+    said.push((plan.reach.length ? 'There, agents' : 'Where it is on, agents') + ' use it instead of the ' + name + ' in your primary harness.');
   if (plan.replaces.length) said.push('It replaces the ' + name + ' in ' + titles(plan.replaces) + '.');
   if (plan.removing.length) said.push('It is removed from ' + titles(plan.removing) + '.');
   return said.join(' ');

@@ -47,7 +47,11 @@ func (l Library) PersonalLaunch(ctx context.Context, dir, provider string, args 
 	router += " For repository-owned guides, tools and other files, use vbear harness document REPOSITORY FILE. List managed roles with vbear harness roles REPOSITORY and read the exact approved source with vbear harness role REPOSITORY NAME. When delegating, use only available host capabilities, keep the published allowed actions and return the specified handoff. " + projectContextRequest
 	if provider == "claude" {
 		router += " Invoke primary skills by their qualified vbear-primary:<skill> names. Use the project's own skills for repository additions."
-		opts := []string{"--plugin-dir", filepath.Join(root, "claude"), "--append-system-prompt", router}
+		skills, err := l.claudeSkillPlugin(root, r)
+		if err != nil {
+			return r, "", nil, err
+		}
+		opts := []string{"--plugin-dir", skills, "--append-system-prompt", router}
 		if len(roles) > 0 {
 			plugin, err := l.claudeRolePlugin(roles)
 			if err != nil {
@@ -310,6 +314,49 @@ func (l Library) materializePrimary(digest string, release Release) (string, err
 		}
 	}
 	return root, verifyRuntime(root, release)
+}
+
+// claudeSkillPlugin returns the folder from which Claude Code loads the primary
+// skills. Claude Code runs commands and grants tools that a SKILL.md asks for as
+// it loads one. So a skill that came from a file gets an entry with only its name
+// and description, which sends the agent to the text. Your own skills are linked.
+func (l Library) claudeSkillPlugin(root string, release Release) (string, error) {
+	added := skillsFromFiles(release.Files)
+	if len(added) == 0 {
+		return filepath.Join(root, "claude"), nil
+	}
+	files, links := map[string]string{".claude-plugin/plugin.json": personalPluginManifest}, map[string]string{}
+	for _, f := range release.Files {
+		parts := strings.Split(f.Path, "/")
+		if len(parts) < 2 || parts[0] != "skills" {
+			continue
+		}
+		source := filepath.Join(root, "files", "skills", parts[1])
+		if !added[parts[1]] {
+			links["skills/"+parts[1]] = source
+		} else if len(parts) == 3 && parts[2] == "SKILL.md" {
+			stub, err := claudeSkillStub(f.Content, parts[1], fmt.Sprintf(launchedStubBody, parts[1], filepath.Join(source, "SKILL.md")))
+			if err != nil {
+				return "", fmt.Errorf("primary skill %s: %w", parts[1], err)
+			}
+			files["skills/"+parts[1]+"/SKILL.md"] = stub
+		}
+	}
+	return storePlugin(filepath.Join(l.Dir, "skill-plugins"), files, links)
+}
+
+const launchedStubBody = "This is the `%[1]s` skill from the user's vbear harness. Before acting, read `%[2]s` and follow it. Its supporting files are in the same folder. If the read fails, report the concrete error.\n"
+
+// skillsFromFiles names the skills that came from a file, which someone else
+// may have written.
+func skillsFromFiles(files []File) map[string]bool {
+	names := map[string]bool{}
+	for _, f := range files {
+		if isSkillSource(f.Path) {
+			names[strings.Split(f.Path, "/")[1]] = true
+		}
+	}
+	return names
 }
 
 const personalPluginManifest = "{\"name\":\"vbear-primary\",\"description\":\"Skills from the selected vbear primary harness\"}\n"

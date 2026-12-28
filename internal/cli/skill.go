@@ -210,6 +210,13 @@ func (a *App) addSkill(l harness.Library, pkg harness.SkillPackage, ids []string
 	if err != nil {
 		return err
 	}
+	added := []string{}
+	for _, s := range change.Saved {
+		added = append(added, s.Place)
+	}
+	if places := review.Overrides(added); len(places) > 0 {
+		change.Warnings = append(change.Warnings, fmt.Sprintf("Where %s is on, agents now use this %s instead of the one in the primary harness.", strings.Join(places, " or "), pkg.Name))
+	}
 	return a.printSkillOutcome(pkg, harness.SkillOutcome{Status: "added", Change: change})
 }
 
@@ -262,6 +269,9 @@ func (a *App) printSkillOutcome(pkg harness.SkillPackage, outcome harness.SkillO
 	warnings := append([]string{}, outcome.Change.Warnings...)
 	if n := len(pkg.Hidden); n > 0 {
 		warnings = append(warnings, fmt.Sprintf("The skill has %d lines with text that is easy to miss, such as comments or invisible characters.", n))
+	}
+	if len(pkg.AllowedTools) > 0 || pkg.UnclearTools {
+		warnings = append(warnings, "The skill asks to use tools without checking with the user. vbear doesn't allow that.")
 	}
 	if n := len(pkg.Scripts); n > 0 {
 		warnings = append(warnings, fmt.Sprintf("The skill has %d scripts. vbear gives them to agents as text and doesn't run them.", n))

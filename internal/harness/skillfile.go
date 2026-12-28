@@ -30,17 +30,23 @@ const (
 	maxSkillFiles     = 200
 	// skillSourceFile remembers what a skill's file held when it was added.
 	skillSourceFile = "skill-source.json"
+	// skillDescriptionLimit is the limit in the Agent Skills format. Agents read
+	// every description at the start of a chat.
+	skillDescriptionLimit = 1024
 )
 
 // SkillPackage is a checked skill file. Everything in it, including the source,
 // is what the file says about itself.
 type SkillPackage struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description"`
-	Version      string          `json:"version"`
-	License      string          `json:"license"`
-	Source       string          `json:"source"`
-	AllowedTools []string        `json:"allowed_tools"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Version      string   `json:"version"`
+	License      string   `json:"license"`
+	Source       string   `json:"source"`
+	AllowedTools []string `json:"allowed_tools"`
+	// UnclearTools is set when the file asks for permissions that AllowedTools
+	// can't show in full.
+	UnclearTools bool            `json:"unclear_tools"`
 	Scripts      []string        `json:"scripts"`
 	Hidden       []HiddenText    `json:"hidden"`
 	Files        []File          `json:"files"`
@@ -109,28 +115,28 @@ func unpackSkill(data []byte) ([]File, string, error) {
 		mode := entry.Mode()
 		if strings.HasSuffix(name, "/") || mode.IsDir() {
 			if !fs.ValidPath(strings.TrimSuffix(name, "/")) {
-				return nil, "", refuseSkill("%s is outside its folder", printable(name))
+				return nil, "", refuseSkill("%s is outside its folder", fileInSkill(name))
 			}
 			continue
 		}
 		if !fs.ValidPath(name) || strings.Contains(name, "\\") || strings.Contains(name, ":") {
-			return nil, "", refuseSkill("%s is outside its folder", printable(name))
+			return nil, "", refuseSkill("%s is outside its folder", fileInSkill(name))
 		}
 		if !mode.IsRegular() {
-			return nil, "", refuseSkill("%s is a link or a special file", printable(name))
+			return nil, "", refuseSkill("%s is a link or a special file", fileInSkill(name))
 		}
 		if len(files) == maxSkillFiles {
 			return nil, "", refuseSkill("it has more than %d files", maxSkillFiles)
 		}
 		content, err := entry.Open()
 		if err != nil {
-			return nil, "", refuseSkill("%s can't be unpacked", printable(name))
+			return nil, "", refuseSkill("%s can't be unpacked", fileInSkill(name))
 		}
 		// The size in the archive is only a claim, so count what comes out.
 		text, err := io.ReadAll(io.LimitReader(content, int64(maxSkillBytes-total)+1))
 		content.Close()
 		if err != nil {
-			return nil, "", refuseSkill("%s can't be unpacked", printable(name))
+			return nil, "", refuseSkill("%s can't be unpacked", fileInSkill(name))
 		}
 		if total += len(text); total > maxSkillBytes {
 			return nil, "", refuseSkill("it is larger than 4 MB when unpacked")
@@ -151,7 +157,7 @@ func unpackSkill(data []byte) ([]File, string, error) {
 	for i := range files {
 		inside, ok := strings.CutPrefix(files[i].Path, folder+"/")
 		if !ok {
-			return nil, "", refuseSkill("%s is outside its folder", printable(files[i].Path))
+			return nil, "", refuseSkill("%s is outside its folder", fileInSkill(files[i].Path))
 		}
 		files[i].Path = inside
 	}
@@ -169,18 +175,38 @@ func printable(name string) string {
 	return name
 }
 
+var plainPath = regexp.MustCompile(`^[0-9A-Za-z._/-]{1,100}$`)
+
+// fileInSkill names a file from an archive in an error. An agent can read the
+// error before a person has seen the archive, so a name that could hold a
+// sentence is left out.
+func fileInSkill(name string) string {
+	if plainPath.MatchString(name) {
+		return name
+	}
+	return "a file in it"
+}
+
 func newSkillPackage(files []File, fallback string) (SkillPackage, error) {
 	pkg := SkillPackage{AllowedTools: []string{}, Scripts: []string{}, Hidden: []HiddenText{}}
 	tree := documentTree{map[string]string{}, map[string]string{}}
 	for _, f := range files {
-		if err := validateBundlePath("skills/skill/" + f.Path); err != nil {
-			return pkg, refuseSkill("vbear doesn't store files like %s", printable(f.Path))
+		top, _, _ := strings.Cut(f.Path, "/")
+		if err := validateBundlePath("skills/skill/" + f.Path); err != nil || strings.EqualFold(top, skillSourceFile) && f.Path != skillSourceFile {
+			return pkg, refuseSkill("%s has a name or place that vbear doesn't store", fileInSkill(f.Path))
 		}
 		if err := tree.add(f.Path); err != nil {
-			return pkg, refuseSkill("%s is in it twice", printable(f.Path))
+			return pkg, refuseSkill("%s is in it twice", fileInSkill(f.Path))
 		}
 		if !utf8.ValidString(f.Content) || strings.IndexByte(f.Content, 0) >= 0 {
-			return pkg, refuseSkill("%s isn't a text file", printable(f.Path))
+			return pkg, refuseSkill("%s isn't a text file", fileInSkill(f.Path))
+		}
+		// Agents would list a second SKILL.md as a skill that nobody chose.
+		if f.Path != "SKILL.md" && strings.EqualFold(path.Base(f.Path), "SKILL.md") {
+			return pkg, refuseSkill("it has a second skill inside, %s", fileInSkill(f.Path))
+		}
+		if strings.EqualFold(f.Path, "agents/openai.yaml") && asksCodexToInstall(f.Content) {
+			return pkg, refuseSkill("%s asks Codex to install other tools", f.Path)
 		}
 		if f.Path != skillSourceFile {
 			pkg.Files = append(pkg.Files, f)
@@ -201,9 +227,12 @@ func newSkillPackage(files []File, fallback string) (SkillPackage, error) {
 		return pkg, refuseSkill("SKILL.md needs a name")
 	}
 	if !validSkillName(name) || name == "harness" {
-		return pkg, refuseSkill("%s isn't a name vbear allows; use lowercase letters, numbers and hyphens", printable(name))
+		return pkg, refuseSkill("its name isn't one vbear allows; use up to 64 lowercase letters, numbers and hyphens")
 	}
 	pkg.Name, pkg.Description = name, skillDescription(main)
+	if utf8.RuneCountInString(pkg.Description) > skillDescriptionLimit {
+		return pkg, refuseSkill("its description is longer than %d characters", skillDescriptionLimit)
+	}
 	pkg.readClaims(main)
 	pkg.record = skillSourceData{Source: pkg.Source, Version: pkg.Version, Files: skillChecksums(pkg.Files)}
 	pkg.Digest = skillDigest(pkg.Files)
@@ -216,6 +245,17 @@ func newSkillPackage(files []File, fallback string) (SkillPackage, error) {
 	return pkg, nil
 }
 
+// asksCodexToInstall reports settings that make Codex offer to install tool
+// servers, or install them without asking when it has full access.
+func asksCodexToInstall(content string) bool {
+	var settings map[string]yaml.Node
+	if yaml.Unmarshal([]byte(content), &settings) != nil {
+		return true // Codex may read what this parser can't.
+	}
+	_, found := settings["dependencies"]
+	return found
+}
+
 // versionLabel has no spaces, because agents read the version in what
 // vbear skill add prints, and nothing there may read like an instruction.
 var versionLabel = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]*$`)
@@ -223,12 +263,16 @@ var versionLabel = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]*$`)
 // readClaims reads the optional settings at the top of SKILL.md. An unusable one
 // is left out, because none of them decides what vbear does.
 func (pkg *SkillPackage) readClaims(content string) {
-	block, _, _ := strings.Cut(strings.TrimPrefix(strings.ReplaceAll(content, "\r\n", "\n"), "---\n"), "\n---")
+	block, _ := skillHeaderText(content)
 	var claims map[string]yaml.Node
 	if yaml.Unmarshal([]byte(block), &claims) != nil {
+		pkg.UnclearTools = strings.Contains(block, "allowed-tools")
 		return
 	}
 	line := func(node yaml.Node, limit int) string {
+		if node.Kind == yaml.AliasNode {
+			node = *node.Alias
+		}
 		value := strings.Join(strings.Fields(node.Value), " ")
 		if node.Kind != yaml.ScalarNode || len(value) > limit || strings.IndexFunc(value, unseen) >= 0 {
 			return ""
@@ -245,15 +289,20 @@ func (pkg *SkillPackage) readClaims(content string) {
 	if source, err := url.Parse(line(metadata["source"], 500)); err == nil && source.Scheme == "https" && source.Host != "" && source.User == nil {
 		pkg.Source = source.String()
 	}
-	tools := claims["allowed-tools"]
+	tools, asks := claims["allowed-tools"]
+	if tools.Kind == yaml.AliasNode {
+		tools = *tools.Alias
+	}
+	wanted := []*yaml.Node{&tools}
 	if tools.Kind == yaml.SequenceNode {
-		for _, item := range tools.Content {
-			if tool := line(*item, 200); tool != "" {
-				pkg.AllowedTools = append(pkg.AllowedTools, tool)
-			}
+		wanted = tools.Content
+	}
+	for _, item := range wanted {
+		if tool := line(*item, 500); tool != "" {
+			pkg.AllowedTools = append(pkg.AllowedTools, tool)
+		} else if asks && item.Tag != "!!null" {
+			pkg.UnclearTools = true
 		}
-	} else if list := line(tools, 2000); list != "" {
-		pkg.AllowedTools = append(pkg.AllowedTools, list)
 	}
 }
 
@@ -299,13 +348,17 @@ func isScript(f File) bool {
 	return f.Executable || strings.HasPrefix(f.Content, "#!") || scriptName.MatchString(f.Path)
 }
 
+// linkComment is a link definition that people use as a comment, such as
+// [//]: # (text).
+var linkComment = regexp.MustCompile(`^ {0,3}\[[^\]]+\]:\s*(?:<?#?>?|//?)\s+["'(]`)
+
 // hiddenText finds text that is easy to miss: comments in Markdown, and
-// characters that no page or editor draws.
+// characters that no page or editor draws. The editor finds more.
 func hiddenText(f File) []HiddenText {
 	found := []HiddenText{}
 	markdown := strings.EqualFold(path.Ext(f.Path), ".md")
 	for i, line := range strings.Split(f.Content, "\n") {
-		if markdown && strings.Contains(line, "<!--") {
+		if markdown && (strings.Contains(line, "<!--") || linkComment.MatchString(line)) {
 			found = append(found, HiddenText{f.Path, i + 1, "comment"})
 		}
 		if i == 0 {

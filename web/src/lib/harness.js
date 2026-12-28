@@ -1,3 +1,5 @@
+import { frontmatter } from './workbenchFiles';
+
 const base = '/api/v1/harness-library';
 
 async function request(path, { method = 'GET', body } = {}) {
@@ -102,7 +104,7 @@ function humanize(value) {
 }
 
 export function markdownText(content) {
-  return content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
+  return content.slice(frontmatter(content)?.end ?? 0);
 }
 
 export function fileLink(path, href, files) {

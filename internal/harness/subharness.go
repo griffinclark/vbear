@@ -187,7 +187,7 @@ func NextVersion(now time.Time, used []string) string {
 // list. Its stored versions stay, and the deletion can be restored.
 func (l Library) DeleteSubharness(name string, reach Reach) (DeletedSubharness, error) {
 	if ValidRepositoryID(name) {
-		return l.deleteProjectRules(name, reach)
+		return l.deleteProjectRules(name, "", reach)
 	}
 	var gone DeletedSubharness
 	err := l.writeShared(func(x *sharedIndex) error {
@@ -212,7 +212,9 @@ func (l Library) DeleteSubharness(name string, reach Reach) (DeletedSubharness, 
 	return gone, err
 }
 
-func (l Library) deleteProjectRules(id string, reach Reach) (DeletedSubharness, error) {
+// deleteProjectRules refuses rules that differ from the version in seen, unless
+// seen is empty.
+func (l Library) deleteProjectRules(id, seen string, reach Reach) (DeletedSubharness, error) {
 	var gone DeletedSubharness
 	if err := reach.Check(id, id); err != nil {
 		return gone, err
@@ -226,6 +228,9 @@ func (l Library) deleteProjectRules(id string, reach Reach) (DeletedSubharness, 
 		ref, ok := catalog.FindExtension(id)
 		if !ok {
 			return fmt.Errorf("%s has no project rules", id)
+		}
+		if seen != "" && ref.Digest != seen {
+			return ErrConflict
 		}
 		gone = DeletedSubharness{id, ref.Version, ref.Digest, []string{id}}
 		if x.Projects[id].ProjectOff {

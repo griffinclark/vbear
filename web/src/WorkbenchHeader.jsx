@@ -16,6 +16,7 @@ export function WorkbenchHeader({
   options,
   title,
   onClose,
+  closing = true,
 }) {
   const [menu, setMenu] = useState('');
   function choose(action) {
@@ -42,7 +43,7 @@ export function WorkbenchHeader({
         </h1>
         <div className="workbench-actions">
           {onClose && (
-            <button type="button" className="wb-key" onClick={onClose}>
+            <button type="button" className="wb-key" disabled={!closing} onClick={onClose}>
               <X size={16} aria-hidden="true" />
               Close
             </button>

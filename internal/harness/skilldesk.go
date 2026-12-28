@@ -45,18 +45,24 @@ type SkillOutcome struct {
 type skillDesk struct {
 	l       Library
 	request *SkillRequest
-	ended   chan SkillOutcome
+	ended   chan struct{}
 
 	mu       sync.Mutex
 	reviewed map[string]SkillPackage
 	changes  map[string]SkillChange
 	outcome  SkillOutcome
 	ending   *time.Timer
+	// saving counts changes that are still being written. The review can't end
+	// before their result is known, so due remembers that it was about to.
+	saving int
+	saved  *sync.Cond
+	due    bool
 }
 
 func newSkillDesk(l Library, request *SkillRequest) *skillDesk {
-	d := &skillDesk{l: l, request: request, ended: make(chan SkillOutcome, 1), reviewed: map[string]SkillPackage{}, changes: map[string]SkillChange{}}
+	d := &skillDesk{l: l, request: request, ended: make(chan struct{}, 1), reviewed: map[string]SkillPackage{}, changes: map[string]SkillChange{}}
 	d.outcome.Status = "closed"
+	d.saved = sync.NewCond(&d.mu)
 	return d
 }
 
@@ -69,17 +75,27 @@ func (l Library) ReviewInEditor(ctx context.Context, editor fs.FS, port int, req
 	failed := make(chan error, 1)
 	go func() { failed <- l.serve(ctx, editor, port, desk, ready) }()
 	select {
-	case outcome := <-desk.ended:
+	case <-desk.ended:
 		cancel()
-		return outcome, <-failed
+		err := <-failed
+		return desk.result(), err
 	case err := <-failed:
-		desk.mu.Lock()
-		defer desk.mu.Unlock()
-		if err == nil && desk.outcome.Status != "added" {
-			desk.outcome.Status = "expired"
+		outcome := desk.result()
+		if err == nil && outcome.Status != "added" {
+			outcome.Status = "expired"
 		}
-		return desk.outcome, err
+		return outcome, err
 	}
+}
+
+// result waits for changes that are still being saved, because they count.
+func (d *skillDesk) result() SkillOutcome {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for d.saving > 0 {
+		d.saved.Wait()
+	}
+	return d.outcome
 }
 
 // endIn ends the review after wait, unless something else happens first.
@@ -88,14 +104,45 @@ func (d *skillDesk) endIn(wait time.Duration) {
 	d.ending = time.AfterFunc(wait, func() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		select {
-		case d.ended <- d.outcome:
-		default:
+		if d.saving > 0 {
+			d.due = true
+			return
 		}
+		d.end()
 	})
 }
 
+func (d *skillDesk) end() {
+	select {
+	case d.ended <- struct{}{}:
+	default:
+	}
+}
+
+// save runs a change and then settles what the review will report. A page that
+// went away meanwhile has nobody left who could undo it.
+func (d *skillDesk) save(run func() (SkillChange, error), settle func(SkillChange)) (SkillChange, error) {
+	d.mu.Lock()
+	d.saving++
+	d.mu.Unlock()
+	change, err := run()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.saving--
+	d.saved.Broadcast()
+	due := d.due
+	if err == nil && d.request != nil {
+		settle(change)
+	}
+	if due && d.saving == 0 {
+		d.stay()
+		d.end()
+	}
+	return change, err
+}
+
 func (d *skillDesk) stay() {
+	d.due = false
 	if d.ending != nil {
 		d.ending.Stop()
 	}
@@ -259,15 +306,16 @@ func (d *skillDesk) post(route string, body io.Reader) (any, error) {
 		if len(input.Targets)+len(input.Remove) == 0 {
 			return nil, errors.New("choose at least one place")
 		}
-		change, err := d.l.MoveSkill(pkg, input.Targets, input.Remove, input.Replace)
+		change, err := d.save(func() (SkillChange, error) {
+			return d.l.MoveSkill(pkg, input.Targets, input.Remove, input.Replace)
+		}, func(change SkillChange) {
+			if pkg.Digest == d.request.Skill.Digest {
+				d.outcome = SkillOutcome{"added", change}
+				d.endIn(skillUndoWait)
+			}
+		})
 		if err != nil {
 			return nil, err
-		}
-		if d.request != nil && pkg.Digest == d.request.Skill.Digest {
-			d.mu.Lock()
-			d.outcome = SkillOutcome{"added", change}
-			d.endIn(skillUndoWait)
-			d.mu.Unlock()
 		}
 		return d.record(change), nil
 	case "/remove":
@@ -281,7 +329,9 @@ func (d *skillDesk) post(route string, body io.Reader) (any, error) {
 		if len(input.Targets) == 0 {
 			return nil, errors.New("choose at least one place")
 		}
-		change, err := d.l.MoveSkill(SkillPackage{Name: input.Name}, nil, input.Targets, false)
+		change, err := d.save(func() (SkillChange, error) {
+			return d.l.MoveSkill(SkillPackage{Name: input.Name}, nil, input.Targets, false)
+		}, func(SkillChange) {})
 		if err != nil {
 			return nil, err
 		}
@@ -299,15 +349,12 @@ func (d *skillDesk) post(route string, body io.Reader) (any, error) {
 		if !ok {
 			return nil, errors.New("this change can't be undone here anymore")
 		}
-		undone, err := d.l.UndoSkill(change)
-		if err != nil {
-			return nil, err
-		}
-		if d.request != nil {
-			d.mu.Lock()
+		undone, err := d.save(func() (SkillChange, error) { return d.l.UndoSkill(change) }, func(SkillChange) {
 			d.stay()
 			d.outcome = SkillOutcome{Status: "closed"}
-			d.mu.Unlock()
+		})
+		if err != nil {
+			return nil, err
 		}
 		return map[string]any{"change": undone}, nil
 	case "/close":

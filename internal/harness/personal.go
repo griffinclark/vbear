@@ -279,18 +279,24 @@ type skillHeader struct {
 	Description string
 }
 
+// skillHeaderText returns the settings between the --- lines at the top.
+func skillHeaderText(content string) (string, bool) {
+	body, ok := strings.CutPrefix(strings.ReplaceAll(content, "\r\n", "\n"), "---\n")
+	meta, _, end := strings.Cut(body, "\n---\n")
+	if !end {
+		meta, end = strings.CutSuffix(body, "\n---")
+	}
+	return meta, ok && end
+}
+
 // parseSkillHeader also returns the parts it could read when it fails.
 func parseSkillHeader(content string) (skillHeader, error) {
 	var header skillHeader
 	if !utf8.ValidString(content) || strings.ContainsRune(content, 0) || len(content) > MaxBytes {
 		return header, errors.New("expected a UTF-8 skill document of up to 8 MiB")
 	}
-	body, ok := strings.CutPrefix(strings.ReplaceAll(content, "\r\n", "\n"), "---\n")
-	meta, _, end := strings.Cut(body, "\n---\n")
-	if !end {
-		meta, end = strings.CutSuffix(body, "\n---")
-	}
-	if !ok || !end || yaml.Unmarshal([]byte(meta), &header) != nil || strings.TrimSpace(header.Description) == "" {
+	meta, ok := skillHeaderText(content)
+	if !ok || yaml.Unmarshal([]byte(meta), &header) != nil || strings.TrimSpace(header.Description) == "" {
 		return header, errors.New("SKILL.md requires YAML frontmatter with a description")
 	}
 	return header, nil

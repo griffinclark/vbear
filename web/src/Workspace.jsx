@@ -111,6 +111,7 @@ export function Workspace({ client }) {
   // whether it can do that, then null or what AddSkill needs to start.
   const [skill, setSkill] = useState(client.skills ? undefined : null);
   const [canAddSkills, setCanAddSkills] = useState(false);
+  const [skillSaving, setSkillSaving] = useState(false);
   const [skillChanges, setSkillChanges] = useState(0);
   const sequence = useRef(0);
   const active = useRef(false);
@@ -535,6 +536,7 @@ export function Workspace({ client }) {
           title={
             skill?.request?.place ? 'Change where a skill applies' : skill?.request?.replacing ? 'Update a skill' : 'Add a skill'
           }
+          closing={!skillSaving}
           onClose={skill?.ended ? undefined : () => closeSkill(skill?.saved ? 'done' : 'cancel')}
         >
           {fileScope && draft && !review && (
@@ -593,6 +595,7 @@ export function Workspace({ client }) {
                 client={client}
                 request={skill?.request}
                 command={skill?.command}
+                onSaving={setSkillSaving}
                 onSaved={skillSaved}
                 onUndone={() => skillSaved(null)}
                 onSee={seeSkill}

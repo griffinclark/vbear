@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/griffinclark/vbear/internal/config"
@@ -139,19 +139,22 @@ func (l Library) claudeRolePlugin(roles []ManagedRole) (string, error) {
 		}
 		files["agents/"+role.Name+".md"] = "---\n" + string(raw) + "---\n\n" + role.content
 	}
-	var names []string
-	for name := range files {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	return storePlugin(filepath.Join(l.Dir, "role-plugins"), files, nil)
+}
+
+// storePlugin keeps a generated Claude Code plugin in a folder of store that is
+// named after its content, and checks that nothing in it changed. The targets of
+// links are absolute.
+func storePlugin(store string, files, links map[string]string) (string, error) {
 	var manifest strings.Builder
-	for _, name := range names {
-		manifest.WriteString(name)
-		manifest.WriteByte(0)
-		manifest.WriteString(checksum([]byte(files[name])))
-		manifest.WriteByte(0)
+	for _, entries := range []map[string]string{files, links} {
+		for _, name := range sortedNames(entries) {
+			manifest.WriteString(name)
+			manifest.WriteByte(0)
+			manifest.WriteString(checksum([]byte(entries[name])))
+			manifest.WriteByte(0)
+		}
 	}
-	store := filepath.Join(l.Dir, "role-plugins")
 	if err := config.EnsurePrivateDir(store); err != nil {
 		return "", err
 	}
@@ -162,13 +165,20 @@ func (l Library) claudeRolePlugin(roles []ManagedRole) (string, error) {
 			return "", err
 		}
 		defer os.RemoveAll(tmp)
-		for _, name := range names {
-			filename := filepath.Join(tmp, filepath.FromSlash(name))
-			if err = os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
-				return "", err
-			}
-			if err = os.WriteFile(filename, []byte(files[name]), 0600); err != nil {
-				return "", err
+		for _, entries := range []map[string]string{files, links} {
+			for name, value := range entries {
+				filename := filepath.Join(tmp, filepath.FromSlash(name))
+				if err = os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
+					return "", err
+				}
+				if _, isFile := files[name]; isFile {
+					err = os.WriteFile(filename, []byte(value), 0600)
+				} else {
+					err = os.Symlink(value, filename)
+				}
+				if err != nil {
+					return "", err
+				}
 			}
 		}
 		if err = os.Rename(tmp, root); err != nil {
@@ -182,7 +192,15 @@ func (l Library) claudeRolePlugin(roles []ManagedRole) (string, error) {
 	if err := config.CheckPrivatePath(root, true); err != nil {
 		return "", err
 	}
-	remaining := len(files)
+	folders := map[string]bool{".": true}
+	for _, entries := range []map[string]string{files, links} {
+		for name := range entries {
+			for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+				folders[dir] = true
+			}
+		}
+	}
+	remaining := len(files) + len(links)
 	err := filepath.WalkDir(root, func(filename string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -192,16 +210,23 @@ func (l Library) claudeRolePlugin(roles []ManagedRole) (string, error) {
 			return err
 		}
 		name = filepath.ToSlash(name)
-		if e.IsDir() && (name == "." || name == "agents" || name == ".claude-plugin") {
+		if e.IsDir() && folders[name] {
+			return nil
+		}
+		if target, ok := links[name]; ok && e.Type()&fs.ModeSymlink != 0 {
+			if now, err := os.Readlink(filename); err != nil || now != target {
+				return fmt.Errorf("modified vbear plugin: %s", name)
+			}
+			remaining--
 			return nil
 		}
 		expected, ok := files[name]
 		if !ok || !e.Type().IsRegular() {
-			return fmt.Errorf("unexpected entry in managed role plugin: %s", name)
+			return fmt.Errorf("unexpected entry in vbear plugin: %s", name)
 		}
 		data, err := config.ReadPinnedRegularFile(filename, int64(len(expected)))
 		if err != nil || string(data) != expected {
-			return fmt.Errorf("modified managed role plugin: %s", name)
+			return fmt.Errorf("modified vbear plugin: %s", name)
 		}
 		remaining--
 		return nil
@@ -210,7 +235,7 @@ func (l Library) claudeRolePlugin(roles []ManagedRole) (string, error) {
 		return "", err
 	}
 	if remaining != 0 {
-		return "", errors.New("managed role plugin is incomplete")
+		return "", errors.New("vbear plugin is incomplete")
 	}
 	return root, nil
 }

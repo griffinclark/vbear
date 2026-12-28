@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -252,5 +254,76 @@ func TestReviewWaitsForThePerson(t *testing.T) {
 		send("POST", "/close", map[string]string{"reason": "leave"})
 	}); got.Status != "closed" || len(got.Change.Saved) != 0 {
 		t.Fatalf("undo gave %+v", got)
+	}
+}
+
+// Saving can outlast the page, because it waits for Claude Code to refresh. The
+// command must still report what was saved.
+func TestReviewReportsASaveThatOutlastsThePage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as Claude Code")
+	}
+	defer func(page, undo, review time.Duration) {
+		skillPageGrace, skillUndoWait, skillReviewWait = page, undo, review
+	}(skillPageGrace, skillUndoWait, skillReviewWait)
+	bin := t.TempDir()
+	started := filepath.Join(bin, "started")
+	testPut(t, bin, "claude", "#!/bin/sh\ntouch '"+started+"'\nsleep 1\necho '[]'\n")
+	if err := os.Chmod(filepath.Join(bin, "claude"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, reason := range []string{"cancel", "leave", ""} {
+		_ = os.Remove(started)
+		l := skillsFixture(t)
+		if _, err := l.AgentSetup("/usr/local/bin/vbear"); err != nil {
+			t.Fatal(err)
+		}
+		skillPageGrace, skillUndoWait, skillReviewWait = 50*time.Millisecond, time.Minute, time.Minute
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		outcome, err := l.ReviewInEditor(ctx, os.DirFS(bin), 0, SkillRequest{Skill: testSkill(t, "1.0", "Body")}, func(link string) error {
+			u, _ := url.Parse(link)
+			jar, _ := cookiejar.New(nil)
+			client := http.Client{Jar: jar}
+			post := func(route string, body any) {
+				data, _ := json.Marshal(body)
+				if res, err := client.Post("http://"+u.Host+skillsBase+route, "application/json", bytes.NewReader(data)); err == nil {
+					res.Body.Close()
+				}
+			}
+			go func() {
+				if res, err := client.Get(link); err == nil {
+					res.Body.Close()
+				}
+				res, err := client.Get("http://" + u.Host + skillsBase + "/pending")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer res.Body.Close()
+				var review SkillReview
+				if err := json.NewDecoder(res.Body).Decode(&review); err != nil {
+					t.Error(err)
+					return
+				}
+				go post("/add", map[string]any{"digest": review.Skill.Digest, "targets": targetsOf(review, PrimaryTarget)})
+				for i := 0; i < 500; i++ {
+					if _, err := os.Stat(started); err == nil {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				if reason == "" {
+					stop() // Like the 30 minutes running out.
+				} else {
+					post("/close", map[string]string{"reason": reason})
+				}
+			}()
+			return nil
+		})
+		if err != nil || outcome.Status != "added" || len(outcome.Change.Saved) != 1 {
+			t.Errorf("%q during a save gave %q with %d saved: %v", reason, outcome.Status, len(outcome.Change.Saved), err)
+		}
 	}
 }

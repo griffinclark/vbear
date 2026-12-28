@@ -219,8 +219,8 @@ function Changes({ update, skill }) {
 /** What someone should know about the file before they let agents follow it. */
 function Cautions({ skill, hidden, folder, onOpen }) {
   const shown = hidden.slice(0, 6);
-  const { allowed_tools: tools, scripts } = skill;
-  if (!hidden.length && !tools.length && !scripts.length) return null;
+  const { allowed_tools: tools, unclear_tools: unclear, scripts } = skill;
+  if (!hidden.length && !tools.length && !unclear && !scripts.length) return null;
   return (
     <div className="skill-cautions">
       {hidden.length > 0 && (
@@ -246,7 +246,12 @@ function Cautions({ skill, hidden, folder, onOpen }) {
       {scripts.length > 0 && (
         <p>Agents get {scripts.length === 1 ? 'the script' : 'the scripts'} as text. vbear doesn’t run {scripts.length === 1 ? 'it' : 'them'}.</p>
       )}
-      {tools.length > 0 && <p>It asks to use {listNames(tools)} without checking with you. vbear doesn’t allow that.</p>}
+      {(tools.length > 0 || unclear) && (
+        <p>
+          It asks to use {listNames([...tools, unclear && 'tools that vbear can’t name'].filter(Boolean))} without checking with you. vbear
+          doesn’t allow that.
+        </p>
+      )}
     </div>
   );
 }
@@ -460,7 +465,7 @@ function Added({ saved, updated, busy, error, command, onDone, onSee, onUndo }) 
  * started, a skill to put elsewhere ({name, place}), or a skill to update
  * ({replacing}). `command` says that a terminal is waiting for the answer.
  */
-export function AddSkill({ client, request, command, onSaved, onUndone, onSee, onClose }) {
+export function AddSkill({ client, request, command, onSaving, onSaved, onUndone, onSee, onClose }) {
   const moving = Boolean(request?.place);
   const [review, setReview] = useState(request?.review || null);
   const [choice, setChoice] = useState(() => request?.review && startingChoice(request.review, false));
@@ -541,6 +546,7 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
     setReview(await client.skills.preview({ digest: skill.digest, selected: [...choice.ticked], checkout: request?.checkout }));
   const save = (adding, removing, replace) =>
     run(async () => {
+      onSaving(true);
       try {
         const result = await client.skills.add({
           digest: skill.digest,
@@ -554,11 +560,14 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
         if (cause.status !== 409) throw cause;
         await reread().catch(() => {});
         throw new Error(cause.message + '. Nothing was saved. Check the choices and try again.');
+      } finally {
+        onSaving(false);
       }
     });
   const undo = () =>
     run(async () => {
-      await client.skills.undo(saved.undo);
+      onSaving(true);
+      await client.skills.undo(saved.undo).finally(() => onSaving(false));
       onUndone();
       await reread().catch(() => {});
       setSaved(null);

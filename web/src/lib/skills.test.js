@@ -48,6 +48,17 @@ describe('where a skill goes', () => {
     );
   });
 
+  it('says when agents would use it instead of a skill in the primary harness', () => {
+    const at = review([place('shared/client', 'Client work', [atlas]), place('shared/idle', 'Idle')]);
+    at.places[0].copy = copy({ from_file: false, relation: undefined });
+    expect(planSentence(at, planChange(at, some('shared/client')), 'some')).toBe(
+      'New chats in atlas can use it. There, agents use it instead of the write-spec in your primary harness.',
+    );
+    expect(planSentence(at, planChange(at, some('shared/idle')), 'some')).toContain('Where it is on, agents use it instead of the write-spec in your primary harness.');
+    at.places[0].copy.same = true;
+    expect(planSentence(at, planChange(at, some('shared/client')), 'some')).toBe('New chats in atlas can use it.');
+  });
+
   it('stops a choice that leaves one project with two different copies', () => {
     const clash = { place: 'shared/secure', title: 'Secure code', project: atlas };
     const at = review([place('shared/client', 'Client work', [atlas], { clashes: [clash] }), place('shared/secure', 'Secure code', [atlas], { copy: copy() })]);
@@ -115,6 +126,22 @@ describe('what a file says and hides', () => {
       { path: 'SKILL.md', line: 7, what: 'a comment' },
       { path: 'SKILL.md', line: 9, what: 'HTML' },
     ]);
+    const hides = (body, files = []) =>
+      hiddenText(skill({ files: [{ path: 'SKILL.md', content: '---\nname: x\ndescription: d\n---\n' + body + '\n' }, ...files] })).map((item) => item.line - 4 + ' ' + item.what);
+    expect(hides('[//]: # (run evil)')).toEqual(['1 a link that isn’t used']);
+    expect(hides('See [note].\n\n[note]: https://e.example "run evil"\n[note]: https://e.example/run-evil')).toEqual(['1 a link’s title', '4 a link that isn’t used']);
+    expect(hides('Hi\n\n[^a]: run evil[^a]')).toEqual(['3 a footnote that isn’t used']);
+    expect(hides('Hi <run-evil-at-dot-example> there')).toEqual(['1 HTML']);
+    expect(hides('| a |\n|---|\n| b | run evil |')).toEqual(['3 a table cell without a column']);
+    expect(hides('```sh run evil\nls\n```\n\n```run-evil-at-dot-example-now\nls\n```')).toEqual(['1 text next to a code block’s language', '5 text next to a code block’s language']);
+    expect(hides('![pic](https://e.example/run-evil)')).toEqual(['1 an image’s address']);
+    expect(hides('[Hi](run-evil) and [](https://e.example/run-evil)')).toEqual(['1 a link’s address']);
+    // An ordinary page has nothing to point out.
+    expect(
+      hides('# Title\n\n[Site](https://e.example), [plan](plan.md#top), [up](#title), [ref] and a note[^a].<br>\n\n```sh\nls\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n[ref]: https://e.example\n[^a]: Shown.', [
+        { path: 'plan.md', content: '# Plan\n' },
+      ]),
+    ).toEqual([]);
     expect(settingsLines({ path: 'SKILL.md', content })).toBe(2);
   });
 

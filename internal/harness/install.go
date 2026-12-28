@@ -541,6 +541,7 @@ func (repo *repository) adapter(installed map[string]fileImage) (string, string,
 
 func (repo *repository) plan(r Release, digest string, previous map[string]fileImage) (map[string]fileImage, error) {
 	images := map[string]fileImage{}
+	added := skillsFromFiles(r.Files)
 	for _, f := range r.Files {
 		p := f.Path
 		mode := fs.FileMode(0644)
@@ -554,6 +555,11 @@ func (repo *repository) plan(r Release, digest string, previous map[string]fileI
 				return nil, fmt.Errorf("invalid skill name %q", parts[1])
 			}
 			for _, d := range []string{".agents", ".claude"} {
+				// Claude Code would run commands and grant tools that a skill
+				// from a file asks for. The rules still lead agents to it.
+				if d == ".claude" && added[parts[1]] {
+					continue
+				}
 				images[d+"/skills/"+parts[1]] = fileImage{Kind: "link", Data: "../../" + harnessDir + "/skills/" + parts[1]}
 			}
 		}
