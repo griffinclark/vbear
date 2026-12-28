@@ -39,6 +39,9 @@ export function createLibraryClient() {
   });
   return {
     index: () => request(''),
+    setup: () => request('/setup'),
+    // `part` is harness, project or agent.
+    setUp: (part, body = {}) => post('/setup/' + part, body),
     read: (digest) => request('/releases/' + encodeURIComponent(digest)),
     publish: (previous, release) => post('/releases', { base: previous, release }),
     selectPrimary: (previous, digest) => post('/primary', { base: previous, digest }),

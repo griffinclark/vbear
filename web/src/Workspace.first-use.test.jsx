@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Workspace } from './Workspace';
 
 const first = 'b'.repeat(64);
@@ -33,6 +33,65 @@ function openWorkspace({ populated = false } = {}) {
   render(<Workspace client={client} />);
   return client;
 }
+
+describe('setup', () => {
+  function openNew(more = {}) {
+    let saved = null;
+    const project = { path: '/work/atlas', name: 'atlas', status: 'ready' };
+    const client = {
+      index: vi.fn(async () => ({
+        current: saved ? first : '', primary: saved ? first : '', repositories: [],
+        releases: saved ? [{ digest: first, name: saved.name, version: saved.version, file_count: 2, skill_count: 0 }] : [],
+      })),
+      read: vi.fn(async () => saved),
+      publish: vi.fn(async (_base, next) => { saved = next; return { digest: first }; }),
+      setup: vi.fn(async () => ({
+        harness: saved && { name: saved.name, version: saved.version, digest: first }, project, starter: { rules: ['AGENTS.md'], skills: [] },
+        agents: [{ command: 'claude', name: 'Claude Code', found: true, connected: false, home: '~/.claude' }, { command: 'codex', name: 'Codex', found: false, connected: false, home: '~/.codex' }],
+      })),
+      ...more,
+    };
+    render(<Workspace client={client} />);
+    return client;
+  }
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('opens for a new user, and stays out of the way once skipped', async () => {
+    openNew();
+    await screen.findByRole('heading', { name: 'Which tool do you use?' });
+    expect(window.location.search).toBe('?view=setup');
+    fireEvent.click(screen.getByRole('button', { name: 'skip setup' }));
+    expect(await screen.findByRole('button', { name: 'Create a harness' })).toBeVisible();
+    expect(window.location.search).toBe('');
+    await option('Set up an agent');
+    await screen.findByRole('heading', { name: 'Which tool do you use?' });
+  });
+
+  it('waits to hear whether a command sent a skill to review', async () => {
+    let answer;
+    openNew({ skills: { pending: () => new Promise((done) => { answer = done; }), list: async () => [], leave: () => {} } });
+    await screen.findByText('Opening harness…');
+    expect(window.location.search).toBe('');
+    answer(null);
+    await screen.findByRole('heading', { name: 'Which tool do you use?' });
+  });
+
+  it('goes on to the next step after an import', async () => {
+    const client = openNew();
+    fireEvent.click(await screen.findByRole('button', { name: /^Claude Code/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'import a file instead' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const file = new File([JSON.stringify(release)], 'atlas.json', { type: 'application/json' });
+    file.text = async () => JSON.stringify(release);
+    fireEvent.change(dialog.getByLabelText('Release file'), { target: { files: [file] } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Import and use as primary' }));
+    await screen.findByRole('heading', { name: 'Connect Claude Code.' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(client.publish).toHaveBeenCalledWith('', release);
+    fireEvent.click(screen.getByRole('button', { name: 'close setup' }));
+    expect(await screen.findByText('Check spelling.')).toBeVisible();
+  });
+});
 
 describe('first release and repository handoff', () => {
   it('creates a portable release from one instruction', async () => {

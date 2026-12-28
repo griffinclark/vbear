@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -35,49 +33,8 @@ type dailyReport struct {
 }
 
 func pinnedHarness(ctx context.Context) (dailyReport, error) {
-	result := dailyReport{Status: "unmanaged"}
-	git := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
-	git.Env = append(git.Environ(), "LC_ALL=C")
-	b, err := git.Output()
-	if err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
-			return result, fmt.Errorf("vbear needs Git: %w", err)
-		}
-		// Git also refuses a repository that belongs to another user.
-		if bytes.Contains(exit.Stderr, []byte("dubious ownership")) {
-			return result, errors.New(strings.TrimSpace(string(exit.Stderr)))
-		}
-		return result, nil
-	}
-	result.Root = strings.TrimSpace(string(b))
-	base := filepath.Join(result.Root, ".vbear")
-	info, err := os.Lstat(base)
-	if errors.Is(err, fs.ErrNotExist) {
-		return result, nil
-	}
-	if err != nil {
-		return result, err
-	}
-	if !info.IsDir() {
-		return result, errors.New("expected a repository-owned .vbear directory")
-	}
-	pin, err := config.ReadPinnedRegularFile(filepath.Join(base, "harness.json"), 2<<20)
-	if errors.Is(err, fs.ErrNotExist) {
-		return result, nil
-	}
-	if err != nil {
-		return result, err
-	}
-	var p struct{ Version, Digest string }
-	if err := json.Unmarshal(pin, &p); err != nil {
-		return result, err
-	}
-	if p.Version == "" || !hostDigest.MatchString(p.Digest) {
-		return result, errors.New("invalid repository harness receipt")
-	}
-	result.Installed, result.Version = p.Digest, p.Version
-	return result, nil
+	pin, err := harness.ReadPin(ctx, "")
+	return dailyReport{Status: "unmanaged", Root: pin.Root, Installed: pin.Digest, Version: pin.Version}, err
 }
 
 func (a *App) harnessDaily(ctx context.Context, l harness.Library, args []string) error {

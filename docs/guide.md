@@ -31,7 +31,7 @@ Ask your agent. These are commands in Claude Code. In Codex, type `$` instead of
 
 It asks first only when it would delete a rule set or change a project you didn't name.
 
-You can also edit in the browser with `vbear harness ui`, or by hand:
+You can also edit in the browser. `vbear` and `vbear harness ui` both open the editor. Or edit by hand:
 
 ```sh
 vbear harness export my-harness.json
@@ -64,7 +64,7 @@ To share a skill with everyone who uses the project, keep it in the project inst
 vbear harness skill . build-index path/to/SKILL.md
 ```
 
-A project skill and a harness skill can't have the same name. `vbear init` tells you when they do.
+A project skill and a harness skill can't have the same name. Setup tells you when they do.
 
 ## Add a skill from a file
 
@@ -150,8 +150,9 @@ Delete the folders whose names start with `vbear-` in `~/.claude/skills` and `~/
 | --- | --- |
 | The agent doesn't know your harness | Open a new chat. If that doesn't help, run `vbear init` in the project. |
 | Codex doesn't use it in one project | Codex applies your harness only in registered projects. Run `vbear init` there. |
+| You want to connect Claude Code or Codex later | Run `vbear`, open **options**, then **Set up an agent**. |
 | The agent follows old rules | Open a new chat. If `vbear harness status` shows different **Primary** and **Local head** digests, run `vbear harness primary DIGEST` with the one you want. |
-| `vbear init` could not connect an agent | Update Claude Code or Codex, check that it starts, then run `vbear init` again. |
+| Setup could not connect an agent | Update Claude Code or Codex and check that it starts. Then press **try again**, or run `vbear init` again. |
 | `has no origin remote` | Rules for one project need a Git remote named `origin`. Add one, or put the rules in the project's own `AGENTS.md`. |
 | `version "…" already exists` | Raise `version` in the file and import it again. |
 | No browser opens | Copy the link that `vbear harness ui` prints. It works only on this computer and only while the command runs. |

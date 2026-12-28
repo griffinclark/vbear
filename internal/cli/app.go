@@ -134,7 +134,7 @@ func (a *App) runAgent(ctx context.Context, args []string) error {
 
 func (a *App) printHelp() {
 	fmt.Fprintln(a.Out, "Usage: vbear [--json] <command> [options]")
-	fmt.Fprintln(a.Out, "\nStart with vbear init in one of your projects.\n\nCommands:")
+	fmt.Fprintln(a.Out, "\nRun vbear in one of your projects to set up in your browser, or vbear init to set up here.\n\nCommands:")
 	for _, item := range commandDescriptions {
 		fmt.Fprintf(a.Out, "  %-10s %s\n", item.Name, item.Description)
 	}

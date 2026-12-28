@@ -40,6 +40,10 @@ func sendJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (l Library) api(w http.ResponseWriter, r *http.Request) {
+	if part, ok := strings.CutPrefix(r.URL.Path, apiBase+"/setup"); ok {
+		l.setupAPI(w, r, part)
+		return
+	}
 	var result any
 	var err error
 	status := http.StatusBadRequest

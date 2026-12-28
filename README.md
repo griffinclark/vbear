@@ -17,14 +17,20 @@ brew install griffinclark/tap/vbear
 Then, in one of your projects:
 
 ```sh
-vbear init
+vbear
 ```
 
-This creates your **harness**, which is your set of rules and skills, from a small starter. It registers the project and asks before it connects your agents. Open a new chat and ask:
+This opens vbear in your browser. Pick Claude Code, Codex or both, and it takes you through the steps for that tool: choose your rules, connect the tool and try it. Each step tells you what it adds before you press.
+
+<img src="docs/setup.png" alt="The first setup step, which asks whether you use Claude Code, Codex or both" width="820">
+
+Your set of rules and skills is called your **harness**. To check that it works, open a new chat and ask:
 
 > Which vbear harness is active here?
 
-Run `vbear init` again in each of your other projects. It never replaces what is already there.
+Codex follows your harness only in projects you add. Run `vbear` again to add more: open **options**, then **Set up an agent**.
+
+Prefer the terminal? `vbear init` does the same setup, and running it in another project adds that project. Neither one replaces what is already there.
 
 ## Make it yours
 
@@ -36,11 +42,7 @@ Tell your agent what should change. In Claude Code:
 
 In Codex, type `$vbear-harness-update` instead. The agent works out whether the rule belongs to this project or to all of them, saves a new version and tells you what changed. New chats follow it.
 
-To edit the files yourself, open the editor in your browser:
-
-```sh
-vbear harness ui
-```
+To edit the files yourself, run `vbear`. After setup, it opens the editor in your browser.
 
 You can also [add a skill that someone published](docs/guide.md#add-a-skill-from-a-file). You read it and choose which projects get it before vbear saves anything.
 
@@ -50,7 +52,7 @@ You can also [add a skill that someone published](docs/guide.md#add-a-skill-from
 | --- | --- | --- |
 | `~/Library/Application Support/Vbear`, or `~/.local/share/vbear` on Linux | Your harness, every version of it, and your settings | Always |
 | Claude Code | A local plugin and the `/vbear-` commands. Your harness applies in every folder. | After you agree |
-| Codex | A section in `~/.codex/AGENTS.md`, skill settings and the `$vbear-` commands. Your harness applies in registered projects. | After you agree |
+| Codex | A section in `~/.codex/AGENTS.md`, skill settings and the `$vbear-` commands. Your harness applies in projects you add. | After you agree |
 | Your projects | Nothing, unless you [pin a version](docs/guide.md#pin-a-project-to-one-version) or add a project skill | When you ask |
 
 To disconnect everything, see [Remove vbear](docs/guide.md#remove-vbear).

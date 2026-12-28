@@ -226,6 +226,7 @@ it.each(['saved', 'concurrent primary', 'readback interrupted'])('finishes first
     selectPrimary: vi.fn(),
   };
   render(<Workspace client={client} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'skip setup' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Create a harness' }));
   const dialog = within(screen.getByRole('dialog'));
   fireEvent.change(dialog.getByLabelText('Harness name'), { target: { value: 'Initial baseline' } });

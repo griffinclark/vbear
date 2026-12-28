@@ -18,9 +18,9 @@ const fixture = {
   ],
 };
 
-function startServer(binary, dir, cwd) {
+function startServer(binary, dir, cwd, env = {}) {
   const child = spawn(binary, ['harness', 'ui', '--no-open'], {
-    cwd, env: { ...process.env, VBEAR_DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd, env: { ...process.env, VBEAR_DATA_DIR: dir, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const url = new Promise((accept, reject) => {
     let output = '';
@@ -46,6 +46,7 @@ test('publish a first rule and install its exact release in a fresh checkout', a
     execFileSync('git', ['init', '-q', '-b', 'main', repo]);
     server = startServer(binary, join(temp, 'data'));
     await page.goto(await server.url);
+    await page.getByRole('button', { name: 'skip setup' }).click();
     await page.getByRole('button', { name: 'Create a harness' }).click();
     await page.getByLabel('Harness name').fill('Atlas');
     await page.getByLabel('First instruction').fill('Check spelling in every change.');
@@ -84,6 +85,59 @@ test('publish a first rule and install its exact release in a fresh checkout', a
   }
 });
 
+// Stands in for Claude Code, so the test never touches the one on this computer.
+const claude = `#!/bin/sh
+case "$*" in
+  "plugin list --json") if [ -f "$HOME/installed" ]; then echo '[{"id":"vbear@vbear-local","enabled":true}]'; else echo '[]'; fi ;;
+  "plugin install "*) : > "$HOME/installed" ;;
+esac
+`;
+
+test('set up Claude Code on a new computer', async ({ page, context }) => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), 'vbear-setup-')));
+  let server;
+  try {
+    const binary = process.env.VBEAR_TEST_CLI || join(temp, 'vbear');
+    if (!process.env.VBEAR_TEST_CLI) execFileSync('go', ['build', '-o', binary, './cmd/vbear'], { cwd: resolve(webRoot, '..') });
+    const home = join(temp, 'home');
+    const repo = join(home, 'atlas');
+    const bin = join(temp, 'bin');
+    await mkdir(repo, { recursive: true });
+    await mkdir(bin);
+    await writeFile(join(bin, 'claude'), claude, { mode: 0o755 });
+    execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+    server = startServer(binary, join(temp, 'data'), repo, {
+      HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex'), PATH: bin + ':/usr/bin:/bin',
+    });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(await server.url);
+    await page.getByRole('button', { name: /^Claude Code/ }).click();
+    await page.getByRole('button', { name: 'use the starter' }).click();
+    await expect(page.getByRole('heading', { name: 'Connect Claude Code.' })).toBeVisible();
+    await expect(stat(join(home, 'installed'))).rejects.toThrow();
+    await page.getByRole('button', { name: 'connect Claude Code' }).click();
+    await expect(page.getByRole('heading', { name: 'Now ask Claude Code.' })).toBeVisible();
+    await stat(join(home, 'installed'));
+    await stat(join(home, '.claude', 'skills', 'vbear-harness-update', 'SKILL.md'));
+    // The server knows what is done, so a reload does not start over.
+    await page.reload();
+    await page.getByRole('button', { name: /^Claude Code/ }).click();
+    await page.getByRole('button', { name: 'copy the question' }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Which vbear harness is active here?');
+    await page.getByRole('button', { name: 'open my harness' }).click();
+    await expect(page.getByRole('button', { name: 'Choose scope: Primary harness' })).toBeVisible();
+    await options(page, 'Set up an agent');
+    await expect(page.getByRole('button', { name: /^Codex/ })).toContainText('not found on this computer');
+  } finally {
+    if (server && server.child.exitCode === null && server.child.signalCode === null) {
+      const exited = new Promise((done) => server.child.once('exit', done));
+      server.child.kill();
+      await exited;
+    }
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
 test('use a release through the browser, real CLI server and repository filesystem', async ({ page, browser }, info) => {
   const temp = await mkdtemp(join(tmpdir(), 'vbear-library-e2e-'));
   let server;
@@ -101,6 +155,7 @@ test('use a release through the browser, real CLI server and repository filesyst
     server = startServer(binary, data);
     const launch = await server.url;
     await page.goto(launch);
+    await page.getByRole('button', { name: 'skip setup' }).click();
     await options(page, 'Import release');
     await page.getByLabel('Release file').setInputFiles(input);
     await page.getByRole('dialog').getByRole('button', { name: 'Import release' }).click();
