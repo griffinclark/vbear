@@ -282,7 +282,7 @@ func markReplaced(layers []Layer, sel Selection) {
 			}
 		}
 		for _, f := range layer.files {
-			info := DocumentInfo{f.Path, layer.ID, documentRevision(f.Content, f.Executable), f.Executable}
+			info := documentInfo(f, layer.ID)
 			served := f.Path
 			if name, ok := strings.CutPrefix(layer.ID, sharedLayer); ok && !strings.HasPrefix(served, "skills/") && !strings.HasPrefix(served, "tools/") {
 				served = ActiveExtension{SharedRef: SharedRef{Name: name}}.directory() + served
@@ -326,7 +326,7 @@ func (l Library) LayerDocument(dir, id, file string) (Document, error) {
 	}
 	for _, f := range files {
 		if f.Path == file {
-			return Document{DocumentInfo{f.Path, id, documentRevision(f.Content, f.Executable), f.Executable}, f.Content}, nil
+			return Document{documentInfo(f, id), f.Content}, nil
 		}
 	}
 	return Document{}, fmt.Errorf("%s: %w", file, fs.ErrNotExist)

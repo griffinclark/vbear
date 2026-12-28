@@ -102,6 +102,9 @@ func openRepoWithLock(dir string, acquire func(string) (*config.Lock, error)) (*
 		return nil, err
 	}
 	stat, err := os.Lstat(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, missingFolder(root)
+	}
 	if err != nil {
 		return nil, err
 	}

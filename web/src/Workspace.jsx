@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, CircleAlert, FileBox, Package, X } from 'lucide-react';
+import { Check, CircleAlert, FileBox, X } from 'lucide-react';
 import { WorkbenchHeader } from './WorkbenchHeader';
 import { WorkbenchFiles } from './WorkbenchFiles';
 import { HeaderSlot } from './Pads';
@@ -14,20 +14,13 @@ import { NotebookReview } from './NotebookReview';
 import { useNotebookDraft } from './useNotebookDraft';
 import { ReleaseEditor } from './ReleaseEditor';
 import { Setup } from './Setup';
+import { VersionHistory } from './VersionHistory';
 import { exportRelease } from './lib/harness';
-import { fileKey, listNames } from './lib/layers';
+import { fileKey, listNames, parseKey } from './lib/layers';
+import { addressOf, readPlace } from './lib/places';
 import { fileInfo } from './lib/workbenchFiles';
 import { AddSkill } from './AddSkill';
 import { originHost, RemoveSkill, SkillOrigin, useInstalledSkills } from './SkillOrigin';
-
-function windowQuery() {
-  return new URLSearchParams(window.location.search);
-}
-
-function prettyDate(value) {
-  if (!value || !Number.isFinite(Date.parse(value))) return '';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value));
-}
 
 function ImportForm({ busy, forPrimary, onClose, onSubmit }) {
   const [file, setFile] = useState(null);
@@ -84,20 +77,8 @@ function ImportForm({ busy, forPrimary, onClose, onSubmit }) {
   );
 }
 
-function initialLocation() {
-  const query = windowQuery();
-  const repository = new URLSearchParams(window.location.hash.slice(1)).get('repo');
-  const edition = ['library', 'release'].includes(query.get('view')) || query.has('release');
-  return {
-    scope: repository ? 'repository' : edition ? 'edition' : ['skill', 'setup'].includes(query.get('view')) ? query.get('view') : 'primary',
-    repository: repository || '',
-    digest: query.get('release') || '',
-    file: query.get('file') || '',
-  };
-}
-
 export function Workspace({ client }) {
-  const [location, setLocation] = useState(initialLocation);
+  const [location, setLocation] = useState(readPlace);
   const [index, setIndex] = useState(null);
   const [loaded, setLoaded] = useState(null);
   const [repoDrafts, setRepoDrafts] = useState(new Map());
@@ -117,6 +98,10 @@ export function Workspace({ client }) {
   const [skillChanges, setSkillChanges] = useState(0);
   const sequence = useRef(0);
   const active = useRef(false);
+  // How many steps this page has added to the browser's history.
+  const steps = useRef(window.history.state?.at ?? 0);
+  const leaving = useRef(false);
+  const latest = useRef({});
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     const next = await client.index();
@@ -155,6 +140,29 @@ export function Workspace({ client }) {
   }, [client]);
   const waiting = Boolean(skill?.command) && !skill.ended;
   useEffect(() => {
+    window.history.replaceState({ at: steps.current }, '');
+    function travel({ state }) {
+      const { place, draft: open, held } = latest.current;
+      const from = steps.current;
+      // An address that someone typed is a step of its own.
+      const to = state?.at ?? from + 1;
+      if (!state) window.history.replaceState({ at: to }, '');
+      if (to === from) return;
+      // The answer to a save belongs on the page that asked for it.
+      if (held && !leaving.current) return window.history.go(from - to);
+      leaving.current = false;
+      steps.current = to;
+      const next = readPlace();
+      if (addressOf(next) !== addressOf(place)) {
+        show(next);
+        setSkill((old) => (old === undefined || old?.command ? old : null));
+      }
+      setReviewing(Boolean(state?.review && open));
+    }
+    window.addEventListener('popstate', travel);
+    return () => window.removeEventListener('popstate', travel);
+  }, []);
+  useEffect(() => {
     // The command in the terminal ends when this page does.
     if (!waiting) return;
     window.addEventListener('pagehide', client.skills.leave);
@@ -185,6 +193,7 @@ export function Workspace({ client }) {
   const readError = loaded?.digest === activeDigest ? loaded.error : '';
   const notebook = useNotebookDraft({ client, refresh, onPublished: finishNotebook });
   const draft = notebook.draft;
+  latest.current = { place: location, draft, held: busy || notebook.busy || skillSaving || waiting };
   useEffect(() => {
     if (!draft) setReviewing(false);
   }, [draft]);
@@ -227,25 +236,29 @@ export function Workspace({ client }) {
   // A skill that a command sent for review comes first.
   const newHere = primary && empty && skill === null && !skippedSetup;
   useLayoutEffect(() => {
-    if (newHere) go('setup');
+    if (newHere) go('setup', {}, { replace: true });
   }, [newHere]);
-  function go(scope, { repository = '', digest = '', file = '' } = {}) {
-    const url = new URL(window.location.href);
-    for (const key of ['file', 'release', 'view']) url.searchParams.delete(key);
-    url.hash = '';
-    if (scope === 'repository') url.hash = new URLSearchParams({ repo: repository });
-    if (scope === 'setup') url.searchParams.set('view', 'setup');
-    if (scope === 'edition') {
-      url.searchParams.set('view', 'release');
-      if (digest) url.searchParams.set('release', digest);
-    }
-    if (file) url.searchParams.set('file', file);
-    if (scope === 'skill') url.searchParams.set('view', 'skill');
-    window.history.replaceState(window.history.state, '', url);
-    setLocation({ scope, repository, digest, file });
+  /** Puts a place in the address bar, one step further than the last one. */
+  function visit(place, { replace = false } = {}) {
+    const same = addressOf(readPlace()) === addressOf(place);
+    // A review has the address of its file, so leaving it takes its step back.
+    const reviewed = window.history.state?.review;
+    if (reviewed && same) {
+      leaving.current = true;
+      window.history.back();
+    } else if (reviewed || same || replace) window.history.replaceState({ at: steps.current }, '', addressOf(place));
+    else window.history.pushState({ at: ++steps.current }, '', addressOf(place));
+  }
+  function show(place) {
+    setLocation(place);
     setFault('');
     setNotice('');
     setDialog(null);
+  }
+  function go(scope, { repository = '', digest = '', file = '' } = {}, options) {
+    const place = { scope, repository, digest, file };
+    visit(place, options);
+    show(place);
     setReviewing(false);
   }
   function openSkill(request) {
@@ -260,9 +273,10 @@ export function Workspace({ client }) {
       setSkill({ ...skill, ended: true });
       return;
     }
-    const { scope = 'primary', ...place } = skill?.from || {};
     setSkill(null);
-    go(scope === 'skill' ? 'primary' : scope, place);
+    if (!skill?.from) return go('primary', {}, { replace: true });
+    show(skill.from);
+    window.history.back();
   }
   function skillSaved(saved) {
     setSkill((old) => ({ ...old, saved }));
@@ -273,9 +287,9 @@ export function Workspace({ client }) {
   function seeSkill({ change, open }) {
     const file = 'skills/' + change.name + '/SKILL.md';
     setSkill(null);
-    if (open.place === 'primary') return go('primary', { file });
+    if (open.place === 'primary') return go('primary', { file }, { replace: true });
     const layer = open.place.startsWith('shared/') ? open.place : 'project';
-    go('repository', { repository: open.path, file: fileKey(layer, file) });
+    go('repository', { repository: open.path, file: fileKey(layer, file) }, { replace: true });
   }
   function skillAction({ type, skill: chosen, copies }) {
     if (type === 'update') openSkill({ replacing: chosen.name });
@@ -284,7 +298,7 @@ export function Workspace({ client }) {
   }
   async function skillRemoved({ change, undo }) {
     setSkillChanges((n) => n + 1);
-    go(location.scope, { repository: location.repository });
+    go(location.scope, { repository: location.repository }, { replace: true });
     setFault(change.warnings.join(' '));
     setNotice({
       text: 'Removed ' + change.name + ' from ' + listNames(change.saved.map((item) => item.title)) + '.',
@@ -306,10 +320,8 @@ export function Workspace({ client }) {
       setBusy(false);
     }
   }
-  function selectFile(path) {
-    const url = new URL(window.location.href);
-    url.searchParams.set('file', path);
-    window.history.replaceState(window.history.state, '', url);
+  function selectFile(path, options) {
+    visit({ ...location, file: path }, options);
     setLocation((old) => (old.file === path ? old : { ...old, file: path }));
   }
   function editRepository(id, path, entry) {
@@ -479,16 +491,74 @@ export function Workspace({ client }) {
     }
   }
   const isBusy = busy || notebook.busy;
-  const openPrimary = (file = '') => go('primary', { file: typeof file === 'string' ? file : '' });
+  const openPrimary = (file) =>
+    go('primary', { file: typeof file === 'string' ? file : primary ? location.file : '' });
   function openReview() {
     // The review covers the draft's own files, so show those beside it.
     if (!here) {
       if (personal && draft.originBase === index.primary) go('primary');
       else go('edition', { digest: draft.base });
     }
+    window.history.pushState({ at: ++steps.current, review: true }, '');
     setReviewing(true);
   }
-  const onRepository = (id) => go('repository', { repository: id });
+  function closeReview() {
+    setReviewing(false);
+    if (window.history.state?.review) visit(location);
+  }
+  const onRepository = (id) =>
+    go('repository', { repository: id, file: location.repository === id ? location.file : '' });
+  // The file someone is reading, by its name in a version of the harness.
+  function readingFile() {
+    if (location.scope !== 'repository') return location.file;
+    const { layer, path } = parseKey(location.file);
+    return ['', 'release'].includes(layer) ? path : '';
+  }
+  async function viewVersion(digest, file = location.file) {
+    const found = file && (await client.read(digest).catch(() => null));
+    // Someone can go elsewhere before the answer comes.
+    if (latest.current.place !== location) return;
+    const place = { file: found && !found.files.some((item) => item.path === file) ? 'AGENTS.md' : file };
+    if (digest === index.primary) go('primary', place);
+    else go('edition', { ...place, digest });
+  }
+  /** Points a project whose folder is gone at its new folder, or takes it off the list. */
+  async function settleProject({ id, name }, folder) {
+    setBusy(true);
+    try {
+      let moved, warning;
+      try {
+        if (folder) moved = await client.moveMissing(id, folder);
+        else await client.removeMissing(id);
+      } catch (cause) {
+        // The list was saved, but Claude Code or Codex could not load it.
+        if (cause.status !== 502) throw cause;
+        warning = cause.message;
+      }
+      setRepoDrafts((old) => {
+        const next = new Map(old);
+        const edits = next.get(id);
+        next.delete(id);
+        if (moved && edits) next.set(moved.path, new Map([...edits, ...(next.get(moved.path) || [])]));
+        return next;
+      });
+      setIndex((old) => {
+        const others = old.repositories.filter((item) => item.path !== id);
+        const listed = !moved || others.some((item) => item.path === moved.path);
+        return {
+          ...old,
+          repositories: listed ? others : old.repositories.map((item) => (item.path === id ? moved : item)),
+        };
+      });
+      if (moved) go('repository', { repository: moved.path, file: location.file }, { replace: true });
+      else go('primary', {}, { replace: true });
+      if (warning) setFault(warning);
+      else if (!moved) setNotice('Removed ' + name + ' from the list.');
+      await refresh().catch((cause) => setFault('The list was saved. Refresh to reload it. ' + cause.message));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function registered(r) {
     await refresh();
     onRepository(r.path);
@@ -506,7 +576,7 @@ export function Workspace({ client }) {
     );
     return (
       <>
-        {item('Version history', () => go('history'))}
+        {item('Version history', () => go('history', { file: readingFile() }))}
         {canSetUp && item('Set up an agent', () => go('setup'))}
         {personal &&
           Boolean(index?.primary || index?.releases.length) &&
@@ -531,10 +601,19 @@ export function Workspace({ client }) {
     return () => clearTimeout(timer);
   }, [notice, showsFiles]);
   const review = Boolean(reviewing && draft && fileScope);
+  const showsVersions = Boolean(index?.releases.length) && location.scope === 'history';
   return (
     <HeaderSlot.Provider value={toolSlot}>
-      <div className={'workbench' + (showsFiles ? ' workbench-fixed' : '')}>
-        <a href="#main-content" className="skip-link">
+      <div className={'workbench' + (showsFiles || showsVersions ? ' workbench-fixed' : '')}>
+        <a
+          href="#main-content"
+          className="skip-link"
+          onClick={(event) => {
+            // The address already says which project is open.
+            event.preventDefault();
+            document.getElementById('main-content').focus();
+          }}
+        >
           Skip to editor
         </a>
         {setup ? (
@@ -545,7 +624,7 @@ export function Workspace({ client }) {
             onImport={() => start('import', true)}
             onClose={() => {
               setSkippedSetup(true);
-              openPrimary();
+              go('primary', {}, { replace: true });
             }}
           />
         ) : (
@@ -676,7 +755,7 @@ export function Workspace({ client }) {
                               : undefined
                           }
                           onChange={(path, text) => {
-                            selectFile(path);
+                            selectFile(path, { replace: true });
                             notebook.edit(
                               here ? draft.base : activeDigest,
                               here ? draft.release : release,
@@ -708,11 +787,11 @@ export function Workspace({ client }) {
                           busy={notebook.busy}
                           stale={draft.publicationBase !== index?.current}
                           conflicts={notebook.conflicts}
-                          onClose={() => setReviewing(false)}
+                          onClose={closeReview}
                           onPublish={publishDraft}
                           onDiscard={() => {
                             notebook.discard();
-                            setReviewing(false);
+                            closeReview();
                           }}
                           onReconcile={notebook.reconcile}
                           onResolve={notebook.resolve}
@@ -746,36 +825,19 @@ export function Workspace({ client }) {
                     initialPath={location.file}
                     onSelectFile={selectFile}
                     onNotice={setNotice}
+                    onSettle={settleProject}
                   />
                 ) : (
                   <div className="bench-body">Repository unavailable. Choose another scope.</div>
                 ))}
               {index && location.scope === 'history' && (
-                <section className="bench-body">
-                  <h2>Version history</h2>
-                  {index.releases.length ? (
-                    <ul className="records">
-                      {index.releases.map((r) => (
-                        <li key={r.digest}>
-                          <Package size={18} />
-                          <div className="record-title">
-                            <strong>{r.name}</strong>
-                            <details>
-                              <summary>Release details</summary>
-                              <span>{r.source}</span>
-                              <code>{r.digest}</code>
-                            </details>
-                          </div>
-                          <span className="version">{r.version}</span>
-                          <span className="list-date">{prettyDate(r.created_at)}</span>
-                          <button onClick={() => go('edition', { digest: r.digest })}>View files</button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>No releases yet.</p>
-                  )}
-                </section>
+                <VersionHistory
+                  client={client}
+                  index={index}
+                  digest={location.digest}
+                  onChoose={(digest, options) => go('history', { digest, file: location.file }, options)}
+                  onView={viewVersion}
+                />
               )}
               {index && location.scope === 'installations' && (
                 <section className="bench-body">

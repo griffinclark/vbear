@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,7 @@ type DocumentInfo struct {
 	Source     string `json:"source"`
 	Revision   string `json:"revision"`
 	Executable bool   `json:"executable"`
+	Title      string `json:"title,omitempty"` // The first heading of a Markdown file.
 }
 
 type Document struct {
@@ -42,6 +44,24 @@ func documentRevision(content string, executable bool) string {
 	return checksum([]byte(prefix + content))
 }
 
+// The editor finds the title of an open file in the same way.
+var documentHeading = regexp.MustCompile(`(?:^|[\r\n])\x{FEFF}?# +([^\r\n]+)`)
+
+func documentTitle(file File) string {
+	if !strings.EqualFold(path.Ext(file.Path), ".md") {
+		return ""
+	}
+	heading := documentHeading.FindStringSubmatch(file.Content)
+	if heading == nil {
+		return ""
+	}
+	return strings.TrimSpace(heading[1])
+}
+
+func documentInfo(file File, source string) DocumentInfo {
+	return DocumentInfo{file.Path, source, documentRevision(file.Content, file.Executable), file.Executable, documentTitle(file)}
+}
+
 func (view *RepositoryView) addDocument(file File, source, location string) error {
 	if view.files == nil {
 		view.files = map[string]scopedDocument{}
@@ -53,7 +73,7 @@ func (view *RepositoryView) addDocument(file File, source, location string) erro
 	if err := view.tree.add(file.Path); err != nil {
 		return err
 	}
-	info := DocumentInfo{file.Path, source, documentRevision(file.Content, file.Executable), file.Executable}
+	info := documentInfo(file, source)
 	view.files[file.Path] = scopedDocument{Document{info, file.Content}, location}
 	view.Documents = append(view.Documents, info)
 	return nil

@@ -25,6 +25,7 @@ import {
   writeRoleField,
   writeScalar,
 } from './lib/workbenchFiles';
+import { oneColumn } from './lib/places';
 import { isSkillSource } from './lib/skills';
 import './workbench-files.css';
 
@@ -730,6 +731,7 @@ export function WorkbenchFiles({
   changes = emptyChanges,
   onChange,
   initialPath,
+  initialMode = 'page',
   onSelectFile,
   readOnlyNote,
   loadFile,
@@ -758,7 +760,7 @@ export function WorkbenchFiles({
     (release?.files.some((f) => f.path === 'AGENTS.md') ? 'AGENTS.md' : release?.files[0]?.path) ||
     '';
   const [path, setPath] = useState(defaultPath);
-  const [mode, setMode] = useState('page');
+  const [mode, setMode] = useState(initialMode);
   // A phone has room for the pads or for one file.
   const [showing, setShowing] = useState(Boolean(initialPath));
   const [create, setCreate] = useState(null);
@@ -826,22 +828,30 @@ export function WorkbenchFiles({
     if (!path && entries.length)
       setPath(entries.find((item) => item.path === 'AGENTS.md')?.path || entries[0].path);
   }, [path, entries]);
-  const previousInitial = useRef(initialPath);
+  // Back and Forward change the address, and with it the open file.
+  const address = useRef(initialPath || '');
   useEffect(() => {
-    if (initialPath === previousInitial.current) return;
-    previousInitial.current = initialPath;
-    if (initialPath && initialPath !== path) {
-      setPath(initialPath);
+    const next = initialPath || '';
+    if (next === address.current) return;
+    address.current = next;
+    setShowing(Boolean(next));
+    setCreate(null);
+    const shown = next || defaultPath();
+    if (shown !== path) {
+      setPath(shown);
       setMode('page');
     }
   }, [initialPath, path]);
   const focusReader = () => requestAnimationFrame(() => showReader(reader.current));
   function open(next, nextMode = 'page', select = onSelectFile) {
+    // The file that is open already is not a new place.
+    const again = next === path && (showing || !oneColumn());
     setPath(next);
     setMode(nextMode);
     setShowing(true);
     if (reviewing) onLeaveReview?.();
-    select?.(next);
+    if (again) select?.(next, { replace: true });
+    else select?.(next);
     focusReader();
   }
   const inReview = Boolean(reviewing);
@@ -855,9 +865,16 @@ export function WorkbenchFiles({
       });
     wasInReview.current = inReview;
   }, [inReview]);
+  // On a phone the pads are a place of their own. The file just left stays the current one.
+  function showPads() {
+    setShowing(false);
+    if (!oneColumn() || !address.current) return;
+    address.current = '';
+    onSelectFile?.('');
+  }
   function find() {
     if (onFind) return onFind();
-    setShowing(false);
+    showPads();
     requestAnimationFrame(() => finder.current?.focus());
   }
   const latestFind = useRef(find);
@@ -909,7 +926,7 @@ export function WorkbenchFiles({
           className="wb-back"
           onClick={() => {
             if (onBack) return onBack();
-            setShowing(false);
+            showPads();
             requestAnimationFrame(() => document.querySelector('.pad[aria-current]')?.focus());
           }}
         >

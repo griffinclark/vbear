@@ -312,3 +312,38 @@ func TestRuntimeAnnouncesLayers(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 }
+
+// Pads name and sort files by title before anyone opens them, so every list of a
+// project's files has to say the title.
+func TestProjectFileListsNameTheTitleOfEachFile(t *testing.T) {
+	api, repo := layersFixture(t)
+	saveShared(t, api.l, testShared("titles", "1",
+		File{Path: "documents/a-guide.md", Content: "Intro.\r\n# Zebra crossing \r\n\r\n# Later\r\n"},
+		File{Path: "documents/plain.md", Content: "No heading.\n"},
+		File{Path: "tools/check.py", Content: "# not a title\n"}), "")
+	shared := layerNamed(t, api.layers("layers", map[string]any{"path": repo}), "shared/titles")
+	for name, want := range map[string]string{
+		"rules.md": "Shared rules 1", "documents/a-guide.md": "Zebra crossing", "documents/plain.md": "", "tools/check.py": "",
+	} {
+		if got := fileNamed(t, shared, name).Title; got != want {
+			t.Errorf("%s is titled %q, want %q", name, got, want)
+		}
+	}
+	doc, err := api.l.LayerDocument(repo, "shared/titles", "documents/a-guide.md")
+	if err != nil || doc.Title != "Zebra crossing" {
+		t.Errorf("read %q, %v", doc.Title, err)
+	}
+	if _, err := api.l.Register(repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.l.SaveDocument(repo, "documents/local.md", "# Local guide\n", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	view, err := api.l.editorView(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(view.Documents, func(d DocumentInfo) bool { return d.Path == "documents/local.md" }); i < 0 || view.Documents[i].Title != "Local guide" {
+		t.Errorf("listed %+v", view.Documents)
+	}
+}

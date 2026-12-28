@@ -22,10 +22,13 @@
 .notebook-input.heading-input { font-size: 1.25rem; line-height: 1.35; font-weight: 650; }
 .notebook-prose .notebook-add { margin: 1.4rem 0 0; color: var(--dim); background: transparent; border-color: transparent; padding-inline: .25rem; }
 .notebook-insert {
-  display: inline-flex; flex-wrap: wrap; gap: .15rem; margin-top: .45rem; padding: .25rem;
+  display: grid; gap: .15rem; width: min(100%, 230px); margin-top: .45rem; padding: .25rem;
   border: 1px solid var(--line); border-radius: 6px; background: var(--sheet);
 }
-.notebook-insert button { background: transparent; border-color: transparent; }
+.notebook-insert button { justify-content: flex-start; background: transparent; border-color: transparent; }
+.notebook-insert button[aria-selected='true'], .notebook-insert button[aria-selected='true']:hover:enabled {
+  color: var(--studio-on-primary); background: var(--ink);
+}
 .notebook-source { border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); overflow: hidden; }
 .notebook-source .cm-editor { min-height: 14rem; color: var(--ink); }
 .notebook-source .cm-editor.cm-focused { outline: none; }
@@ -37,4 +40,5 @@
 @media (hover: none), (max-width: 700px) {
   .notebook-block { padding-inline-end: 46px; }
   .notebook-block .block-pencil { inset-inline-end: 0; top: -8px; opacity: 1; min-height: 44px; width: 44px; }
+  .notebook-insert button { min-height: 44px; }
 }

@@ -83,7 +83,7 @@ code, pre, kbd, .version { font-family: var(--mono); }
 .records li > svg { flex: none; color: var(--studio-muted); }
 .record-title { display: grid; flex: 1; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
 .record-title strong { font-weight: 600; }
-.record-title code, .list-date { color: var(--dim); font-size: .8rem; }
+.record-title code { color: var(--dim); font-size: .8rem; }
 .version { font-size: .82rem; }
 summary { cursor: pointer; }
 .copy-command pre { color: var(--studio-ink); background: var(--studio-control); border-radius: 6px; padding: .85rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere; font: .83rem/1.65 var(--mono); user-select: all; }

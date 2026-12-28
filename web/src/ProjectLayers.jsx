@@ -21,11 +21,14 @@ import {
   plainDraft,
   projectNames,
 } from './lib/layers';
+import { MissingProject } from './MissingProject';
+import { oneColumn } from './lib/places';
 import { isSkillSource } from './lib/skills';
-import { validateWorkbenchFile } from './lib/workbenchFiles';
+import { createDocument, validateWorkbenchFile } from './lib/workbenchFiles';
 import './project-layers.css';
 
 const noDrafts = new Map();
+const firstRules = createDocument('instructions', 'Project rules', 'project.md');
 const emptyCheckout = { id: 'checkout', title: 'Files in this checkout', on: true, files: [] };
 const isLayered = (view) => Boolean(view?.repository && view.layers.length);
 
@@ -45,7 +48,11 @@ export function LocalProject(props) {
       (view) => active && setState({ view, ready: true, reading: ++readings.current }),
       (cause) =>
         active &&
-        setState((old) => ({ ...(old.ready && !isLayered(old.view) ? old : {}), error: cause.message })),
+        setState((old) => ({
+          ...(old.ready && !isLayered(old.view) && !cause.gone ? old : {}),
+          error: cause.message,
+          gone: cause.gone,
+        })),
     );
     return () => {
       active = false;
@@ -93,6 +100,16 @@ export function LocalProject(props) {
             .filter(Boolean)
             .join(' ')
         }
+      />
+    );
+  if (state.gone)
+    return (
+      <MissingProject
+        row={row}
+        detail={state.error}
+        edited={drafts.size > 0}
+        onSettle={props.onSettle}
+        onRetry={() => setAttempt((n) => n + 1)}
       />
     );
   if (!state.ready)
@@ -177,6 +194,8 @@ function ProjectLayers({
   const [clash, setClash] = useState('');
   const [failure, setFailure] = useState(null);
   const [creating, setCreating] = useState('');
+  // The new file that opens ready to write in.
+  const [started, setStarted] = useState('');
   const [review, setReview] = useState(null);
   const [stray, setStray] = useState(null);
   const [epoch, setEpoch] = useState(0);
@@ -280,13 +299,45 @@ function ProjectLayers({
   const key = fileKey(current.id, selected.path);
   const draft = drafts.get(key);
 
+  // Back and Forward change the address, and with it the open file.
+  const address = useRef(initialPath || '');
+  useEffect(() => {
+    const next = initialPath || '';
+    if (next === address.current) return;
+    address.current = next;
+    setShowing(Boolean(parseKey(next).path));
+    setCreating('');
+    setReview(null);
+    setStray(null);
+    if (next === key) return;
+    const place = startingFile(layers, next);
+    setSelected(place);
+    setOpen((old) => new Set(old).add(place.layer));
+    setStarted('');
+  }, [initialPath]);
+
   function select(layer, path) {
+    const again = fileKey(layer, path) === key && (showing || !oneColumn());
     setSelected({ layer, path });
     setOpen((old) => new Set(old).add(layer));
     setShowing(true);
+    setStarted('');
     onNotice('');
-    onSelectFile(fileKey(layer, path));
+    onSelectFile(fileKey(layer, path), { replace: again });
     focusReader();
+  }
+  // On a phone the pads are a place of their own. The file just left stays the current one.
+  function showPads() {
+    setShowing(false);
+    if (!oneColumn() || !address.current) return;
+    address.current = '';
+    onSelectFile('');
+  }
+  function start(layer, path, content) {
+    edit(layer, path, content);
+    select(layer, path);
+    setStarted(fileKey(layer, path));
+    setEpoch((n) => n + 1);
   }
   function follow(path) {
     if (path === selected.path) return;
@@ -479,7 +530,7 @@ function ProjectLayers({
           </div>
         )}
         {expanded && empty && !entries.length && (
-          <button type="button" className="wb-add layer-first" onClick={() => setCreating('project')}>
+          <button type="button" className="wb-add layer-first" onClick={() => start('project', 'project.md', firstRules)}>
             <Plus size={14} />
             Write the first rules
           </button>
@@ -546,6 +597,7 @@ function ProjectLayers({
           editable={editable}
           changes={contents.get(current.id).changes}
           initialPath={selected.path}
+          initialMode={started === key ? 'edit' : 'page'}
           onSelectFile={follow}
           onCreateFile={(path) => select(current.id, path)}
           onNew={create}
@@ -563,11 +615,11 @@ function ProjectLayers({
             />
           )}
           onFind={() => {
-            setShowing(false);
+            showPads();
             requestAnimationFrame(() => finder.current?.focus());
           }}
           onBack={() => {
-            setShowing(false);
+            showPads();
             requestAnimationFrame(() => page.current?.querySelector('.pad[aria-current]')?.focus());
           }}
           onChange={(path, text, original) => edit(current.id, path, text, original)}
@@ -598,9 +650,8 @@ function ProjectLayers({
           initialPlace={creating}
           onClose={() => setCreating('')}
           onCreate={(path, content, place) => {
-            edit(place, path, content);
             setCreating('');
-            select(place, path);
+            start(place, path, content);
           }}
         />
       )}
@@ -626,6 +677,7 @@ function ProjectLayers({
             onDraft(id, review, null);
             setReview(null);
             returning.current = true;
+            setStarted('');
             setEpoch((n) => n + 1);
             onNotice(message);
             if (!message && !view.layers.some((item) => item.id === layer && item.files.some((f) => f.path === path)))

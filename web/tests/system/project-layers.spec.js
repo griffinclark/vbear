@@ -99,7 +99,7 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
     await expect(toggle('Python services')).toHaveAttribute('aria-checked', 'true');
     await expect(side.getByText('Suggested')).toBeVisible();
     await expect(reader).toContainText('Push to your fork.');
-    await expect(side.getByRole('button', { name: 'commit-and-push Replaced by atlas rules' })).toBeVisible();
+    await expect(side.getByRole('button', { name: 'Push to the main repository Replaced by atlas rules' })).toBeVisible();
     await page.screenshot({ path: join(shots, 'layers-desktop.png') });
 
     await test.step('a clash is explained and swapped in one step', async () => {
@@ -133,7 +133,7 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
     });
 
     await test.step('an edit names every project it reaches', async () => {
-      await side.getByRole('button', { name: 'Rules', exact: true }).last().click();
+      await side.getByRole('button', { name: 'Python rules', exact: true }).click();
       await expect(reader.getByText('Instructions · On in atlas and birch')).toBeVisible();
       await (await source(page)).fill('# Python rules\n\nPin packages in the lock file.\n');
       await page.getByRole('button', { name: 'Review and save' }).click();
@@ -203,16 +203,16 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
       await page.getByRole('button', { name: 'Review and save' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Save to atlas' }).click();
       await expect(said).toContainText('Saved skills/task-3/SKILL.md.');
-      await expect(side.getByRole('button', { name: 'task-3 Replaced by atlas rules' })).toBeVisible();
+      await expect(side.getByRole('button', { name: 'Do task 3 Replaced by atlas rules' })).toBeVisible();
       await page.reload();
       await expect(reader.getByText('Skill · Only atlas')).toBeVisible();
     });
 
     await test.step('finding, small screens and accessibility', async () => {
       await page.getByLabel('Find a file or subharness').fill('task');
-      await expect(side.getByRole('button', { name: /^task-/ })).toHaveCount(25);
+      await expect(side.getByRole('button', { name: /^(Do task|Task) / })).toHaveCount(25);
       await page.getByLabel('Find a file or subharness').fill('task-1');
-      await expect(side.getByText('task-12')).toBeVisible();
+      await expect(side.getByText('Do task 12')).toBeVisible();
       await page.getByLabel('Find a file or subharness').fill('nothing here');
       await expect(side.getByText('No files match')).toBeVisible();
       await page.getByLabel('Find a file or subharness').fill('');

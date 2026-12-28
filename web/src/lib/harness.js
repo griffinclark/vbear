@@ -13,7 +13,7 @@ async function request(path, { method = 'GET', body } = {}) {
   const result = json ? await response.json() : null;
   if (!response.ok) {
     const message = result?.detail || (response.status === 401 ? 'This page is out of date. Run vbear harness ui again.' : 'Request failed with ' + response.status);
-    throw Object.assign(new Error(message), { status: response.status });
+    throw Object.assign(new Error(message), { status: response.status, gone: result?.gone });
   }
   return result;
 }
@@ -42,10 +42,14 @@ export function createLibraryClient() {
     setup: () => request('/setup'),
     // `part` is harness, project or agent.
     setUp: (part, body = {}) => post('/setup/' + part, body),
+    history: () => request('/history'),
     read: (digest) => request('/releases/' + encodeURIComponent(digest)),
     publish: (previous, release) => post('/releases', { base: previous, release }),
     selectPrimary: (previous, digest) => post('/primary', { base: previous, digest }),
     registerRepository: (path) => repository('register', { path }),
+    // Both are only for a project whose folder is gone.
+    removeMissing: (path) => repository('remove', { path }),
+    moveMissing: (path, to) => repository('move', { path, to }),
     repo: (action, path, digest) => repository(action, { path, digest }),
     repositoryView: (path) => repository('view', { path }),
     saveSkill: (path, name, content, revision) => repository('skill', { path, name, content, base: revision }),

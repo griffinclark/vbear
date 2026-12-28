@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { contents, findFile, newFile, options, scope, source } from '../readability/workbench';
+import { contents, findFile, newFile, options, scope, source, versionFiles } from '../readability/workbench';
 import AxeBuilder from '@axe-core/playwright';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
@@ -238,9 +238,8 @@ test('use a release through the browser, real CLI server and repository filesyst
     await page.getByRole('button', { name: 'Verify files' }).click();
     await expect(page.getByRole('status')).toContainText('Verified installed harness');
     await page.reload();
-    await options(page, 'Version history');
-    await page.getByRole('listitem').filter({hasText:'qa-1.1'}).getByRole('button', {name:'View files'}).click();
-    await expect(page.getByText(/Project harness qa-1.1|qa-1.1/).first()).toBeVisible();
+    await versionFiles(page, 'qa-1.1');
+    await expect(page.locator('.edition-caption')).toContainText('qa-1.1');
     const download = page.waitForEvent('download');
     await options(page, 'Export release');
     const downloaded = JSON.parse(await readFile(await (await download).path(), 'utf8'));

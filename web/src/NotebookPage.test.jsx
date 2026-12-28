@@ -85,16 +85,94 @@ describe('Notebook page editing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add paragraph' }));
     input = screen.getByRole('textbox', { name: 'Paragraph' });
     fireEvent.change(input, { target: { value: '/' } });
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-    const heading = screen.getByRole('button', { name: 'Heading' });
-    expect(heading).toHaveFocus();
-    fireEvent.click(heading);
+    expect(screen.getByRole('option', { name: 'Heading' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'Enter' });
     expect(input).toHaveFocus();
     expect(input).toHaveValue('## ');
     fireEvent.change(input, { target: { value: '## Acceptance' } });
     fireEvent.blur(input);
     expect(screen.getByRole('heading', { name: 'Acceptance' })).toBeVisible();
     expect(onEdit).toHaveBeenLastCalledWith('## Acceptance');
+  });
+
+  // Types over the marked character, the way a browser reports it.
+  function type(input, text) {
+    const caret = text.indexOf('|');
+    fireEvent.change(input, { target: { value: text.replace('|', '') } });
+    input.setSelectionRange(caret, caret);
+    fireEvent.select(input);
+  }
+  const chosen = () => screen.queryAllByRole('option', { selected: true }).map((item) => item.textContent);
+
+  it('opens the block menu on any empty line and leaves no slash behind', () => {
+    const onEdit = vi.fn();
+    render(<Fixture source={'First.\r\n\r\nLast.\r\n'} onEdit={onEdit} />);
+    fireEvent.click(screen.getByText('First.'));
+    const input = screen.getByRole('textbox', { name: 'Paragraph' });
+    input.setSelectionRange(6, 6);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue('First.\n\n');
+    type(input, 'First.\n\n/|');
+    expect(chosen()).toEqual(['Heading']);
+    expect(input).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: 'Heading' }).id);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(chosen()).toEqual(['Bullet list']);
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(chosen()).toEqual(['Code block']);
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue('First.\n\n- ');
+    expect(input.selectionStart).toBe('First.\n\n- '.length);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onEdit).toHaveBeenLastCalledWith('First.\r\n\r\n- \r\n\r\nLast.\r\n');
+  });
+
+  it('puts the new block between the lines around it', () => {
+    render(<Fixture source={'One.\nThree.'} />);
+    fireEvent.click(screen.getByText(/One\./));
+    const input = screen.getByRole('textbox', { name: 'Paragraph' });
+    type(input, 'One.\n/|\nThree.');
+    fireEvent.click(screen.getByRole('option', { name: 'Code block' }));
+    expect(input).toHaveValue('One.\n\n```\n\n```\n\nThree.');
+    expect(input.selectionStart).toBe('One.\n\n```\n'.length);
+    // A slash inside the code is only a slash, and Enter adds one line to it.
+    type(input, 'One.\n\n```\n/|\n```\n\nThree.');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+    // Outside the code, the menu is back.
+    type(input, 'One.\n\n```\nls\n```\n\n/|');
+    expect(chosen()).toEqual(['Heading']);
+  });
+
+  it.each([
+    ['in the middle of a sentence', 'Read and/|or write.'],
+    ['at the start of a line with text', '/|usr/bin'],
+    ['before the slash', '|/'],
+    ['on another line', 'One|.\n\n/'],
+  ])('keeps the block menu closed %s', (_where, text) => {
+    render(<Fixture source="Text." />);
+    fireEvent.click(screen.getByText('Text.'));
+    type(screen.getByRole('textbox', { name: 'Paragraph' }), text);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('keeps the slash when someone closes the menu, and opens it after a heading or in a list', () => {
+    render(<Fixture source={'## Steps\n\n- One'} />);
+    fireEvent.click(screen.getByRole('heading', { name: 'Steps' }));
+    const heading = screen.getByRole('textbox', { name: 'Heading' });
+    type(heading, '/|');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    type(heading, 'Steps\n/|');
+    expect(chosen()).toEqual(['Heading']);
+    fireEvent.keyDown(heading, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(heading).toHaveValue('Steps\n/');
+    type(heading, 'Steps|');
+    fireEvent.click(screen.getByText('One'));
+    type(screen.getByRole('textbox', { name: 'List' }), '- One\n/|');
+    fireEvent.click(screen.getByRole('option', { name: 'Heading' }));
+    expect(screen.getByRole('textbox', { name: 'List' })).toHaveValue('- One\n\n## ');
   });
 
   it('keeps a historical Markdown page readable and links usable without any edit controls', () => {

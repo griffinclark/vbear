@@ -1,4 +1,4 @@
-import { createContext, lazy, memo, Suspense, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, lazy, memo, Suspense, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Code2, Heading2, List, Pencil, Plus } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -39,12 +39,28 @@ function markTopLevel() {
   };
 }
 
+const lineStart = (value, caret) => value.slice(0, caret).lastIndexOf('\n') + 1;
+const inCode = (value, caret) => (value.slice(0, caret).match(/^ {0,3}(?:```|~~~)/gm)?.length ?? 0) % 2 === 1;
+
+/** Where the line starts that holds only the slash someone just typed, or -1. */
+function slashLine(value, caret) {
+  const start = lineStart(value, caret);
+  const alone = caret === start + 1 && value[start] === '/' && (value[caret] ?? '\n') === '\n';
+  return alone && !inCode(value, start) ? start : -1;
+}
+
 function InlineInput({ session, update, close, returnFocus }) {
   const field = useRef(null);
+  const menu = useRef(null);
   const nextCaret = useRef(null);
+  const id = useId();
   const [hideCommands, setHideCommands] = useState(false);
+  const [chosen, setChosen] = useState(0);
   const value = normalizedText(session.value);
-  const commands = session.label === 'Paragraph' && value === '/' && !hideCommands;
+  const [caret, setCaret] = useState(session.caret ?? value.length);
+  const slash = slashLine(value, caret);
+  // The markers of a heading are outside its field, so its own line stays a heading.
+  const commands = slash >= (session.inner ? 1 : 0) && !hideCommands;
 
   useLayoutEffect(() => {
     const input = field.current;
@@ -60,11 +76,27 @@ function InlineInput({ session, update, close, returnFocus }) {
       nextCaret.current = null;
     }
   }, [value]);
+  useLayoutEffect(() => {
+    if (commands) menu.current.scrollIntoView?.({ block: 'nearest' });
+  }, [commands]);
 
   function selectCommand(command) {
-    nextCaret.current = command.caret;
-    update(command.text, command.kind);
+    const before = value.slice(0, slash);
+    const after = value.slice(slash + 1);
+    // An empty line on both sides keeps the new block out of the text around it.
+    const lead = !before || before.endsWith('\n\n') ? '' : '\n';
+    const trail = !after || after.startsWith('\n\n') ? '' : '\n';
+    nextCaret.current = before.length + lead.length + command.caret;
+    update(before + lead + command.text + trail + after, (before + after).trim() ? session.label : command.kind);
     field.current.focus();
+  }
+  function commandKeys(event) {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) setChosen((chosen + step + blockCommands.length) % blockCommands.length);
+    else if (event.key === 'Enter' && !event.nativeEvent.isComposing) selectCommand(blockCommands[chosen]);
+    else return false;
+    event.preventDefault();
+    return true;
   }
   return <div className="notebook-inline" onBlur={(event) => {
     if (!event.currentTarget.contains(event.relatedTarget)) close();
@@ -77,23 +109,31 @@ function InlineInput({ session, update, close, returnFocus }) {
   }}>
     <textarea ref={field} rows={1} aria-label={session.label} className={'notebook-input' + (session.label === 'Heading' ? ' heading-input' : '')}
       placeholder={session.label === 'Paragraph' ? 'Write a paragraph, or type /' : session.label} value={value}
-      onChange={(event) => { setHideCommands(false); update(event.target.value); }}
+      aria-controls={commands ? id : undefined} aria-activedescendant={commands ? id + chosen : undefined}
+      onChange={(event) => {
+        setHideCommands(false);
+        setChosen(0);
+        setCaret(event.target.selectionStart);
+        update(event.target.value);
+      }}
+      onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
       onKeyDown={(event) => {
-        if (commands && event.key === 'ArrowDown') {
-          event.preventDefault();
-          event.currentTarget.parentElement.querySelector('button')?.focus();
-        }
+        if (commands && commandKeys(event)) return;
         if (event.key === 'Enter' && session.label === 'Paragraph' && !event.shiftKey && !event.altKey &&
             !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) {
-          event.preventDefault();
           const { selectionStart, selectionEnd } = event.currentTarget;
+          // In a list, a quote or code, the next line belongs to the same block.
+          const line = value.slice(lineStart(value, selectionStart), selectionStart);
+          if (/^\s*(?:[-*+]|\d+[.)]|>)(?:\s|$)/.test(line) || inCode(value, selectionStart)) return;
+          event.preventDefault();
           nextCaret.current = selectionStart + 2;
           update(value.slice(0, selectionStart) + '\n\n' + value.slice(selectionEnd));
         }
       }} />
-    {commands && <div className="notebook-insert" role="group" aria-label="Insert a block">
-      {blockCommands.map((command) => <button type="button" key={command.label} onMouseDown={(event) => event.preventDefault()}
-        onClick={() => selectCommand(command)}><command.icon size={15} aria-hidden="true" />{command.label}</button>)}
+    {commands && <div className="notebook-insert" id={id} ref={menu} role="listbox" aria-label="Insert a block">
+      {blockCommands.map((command, index) => <button type="button" key={command.label} id={id + index} role="option"
+        aria-selected={index === chosen} tabIndex={-1} onMouseDown={(event) => event.preventDefault()}
+        onPointerMove={() => setChosen(index)} onClick={() => selectCommand(command)}><command.icon size={15} aria-hidden="true" />{command.label}</button>)}
     </div>}
   </div>;
 }
@@ -186,7 +226,7 @@ function NotebookDocument({ file, files, editable, lead, onChange, onOpenFile })
     const end = bodyStart + to + shift;
     const value = source.slice(start, end);
     const caret = pointer?.text === normalizedText(value) ? pointer.caret : undefined;
-    setActive({ position: position + shift, start, end, label, caret, original: source, value, expected: source });
+    setActive({ position: position + shift, start, end, label, caret, inner: label === 'Heading', original: source, value, expected: source });
   }
   function append() {
     setActive({ position: 'append', start: source.length, end: source.length, label: 'Paragraph', original: source, value: '', expected: source });

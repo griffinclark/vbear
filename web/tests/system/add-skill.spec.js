@@ -137,7 +137,7 @@ test('add, edit, update, move and remove a published skill', async ({ page }, in
 
     await page.goto(await open(atlas, ['harness', 'ui', '--no-open']).url);
     await scope(page, 'atlas');
-    await page.getByRole('button', { name: /^write-spec/ }).first().click();
+    await page.getByRole('button', { name: /^(My|Write a) spec/ }).first().click();
 
     await test.step('an edit changes both copies, and an update asks before replacing it', async () => {
       await expect(origin).toContainText('version 1.0');

@@ -1,0 +1,174 @@
+/* The versions on the left, newest first, and what the chosen one changed on the screen. */
+.versions > .wb-side {
+  margin: -5px;
+  padding: 5px 8px 10px 5px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #77787b transparent;
+}
+.version-day {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 0 14px;
+  margin-bottom: 16px;
+}
+.version-day h3 {
+  margin: 12px 0 0;
+  color: var(--studio-muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.version-day ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.version-day .version-row {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  justify-content: stretch;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px 2px;
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  background: #6b6c6f;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    inset 0 -2px 0 rgb(0 0 0 / 0.14),
+    0 3px 0 #0f0f10;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  text-transform: none;
+}
+.version-day .version-row:hover:enabled {
+  background: #6b6c6f;
+  filter: brightness(1.07);
+}
+.version-day .version-row.version-used,
+.version-day .version-row.version-used:hover:enabled {
+  color: #111;
+  background: #dcdcd8;
+}
+.version-day .version-row:active:enabled {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.35),
+    0 1px 0 #0f0f10;
+}
+.version-day .version-row[aria-current] {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.version-day .version-row:focus-visible {
+  outline: 3px dashed #fff;
+  outline-offset: 2px;
+}
+.version-number {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.version-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.versions .wb-page {
+  padding-top: 0;
+}
+.versions .doc-title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+  font-size: 44px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  line-height: 1.05;
+}
+.version-when {
+  margin: 8px 0 26px;
+  color: var(--dim);
+  font-size: 15.5px;
+}
+.versions .wb-page h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 650;
+}
+.version-files {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--studio-line);
+  list-style: none;
+}
+.version-files li > * {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--studio-line);
+  border-radius: 0;
+  background: none;
+  font-size: 15.5px;
+  font-weight: 400;
+  text-align: left;
+}
+.workbench .version-files button {
+  text-transform: none;
+}
+.version-files span {
+  overflow-wrap: anywhere;
+}
+.version-files span:nth-child(2) {
+  color: var(--dim);
+  font-size: 14px;
+}
+.versions .wb-foot {
+  padding-top: 14px;
+}
+.missing-project {
+  max-width: 620px;
+}
+.missing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (min-width: 761px) {
+  .versions .wb-bar {
+    min-height: 22px;
+    padding: 0;
+  }
+}
+@media (max-width: 760px) {
+  .version-day {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .version-day h3 {
+    margin: 0 0 7px;
+  }
+  .version-day .version-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+    min-height: 48px;
+  }
+  .versions .doc-title {
+    font-size: 36px;
+  }
+  .missing-actions button {
+    min-height: 44px;
+  }
+}

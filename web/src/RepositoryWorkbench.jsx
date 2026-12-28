@@ -4,6 +4,7 @@ import { WorkbenchFiles } from './WorkbenchFiles';
 import { validateWorkbenchFile } from './lib/workbenchFiles';
 import { RepositoryContents } from './ProjectWorkspace';
 import { FileDiff } from './NotebookReview';
+import { MissingProject } from './MissingProject';
 import { useTopics } from './useTopics';
 
 const emptyDraft = new Map();
@@ -38,10 +39,12 @@ export function RepositoryWorkbench({
   onNotice,
   hint,
   onRefresh,
+  onSettle,
 }) {
   const [view, setView] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
+  const [gone, setGone] = useState(false);
   const [review, setReview] = useState(null);
   const [working, setWorking] = useState(false);
   const [conflict, setConflict] = useState(null);
@@ -51,6 +54,7 @@ export function RepositoryWorkbench({
   const checkout = useMemo(() => takeTurns(client), [client, id]);
   const refresh = () => {
     setView(null);
+    setGone(false);
     setAttempt((value) => value + 1);
   };
   useEffect(() => {
@@ -62,7 +66,9 @@ export function RepositoryWorkbench({
         if (active) setView(next);
       })
       .catch((cause) => {
-        if (active) setError(cause.message);
+        if (!active) return;
+        setError(cause.message);
+        setGone(Boolean(cause.gone));
       });
     return () => {
       active = false;
@@ -185,6 +191,8 @@ export function RepositoryWorkbench({
       onBusy(false);
     }
   }
+  if (!view && gone)
+    return <MissingProject row={row} detail={error} edited={drafts.size > 0} onSettle={onSettle} onRetry={refresh} />;
   if (!view)
     return (
       <div className="bench-empty">

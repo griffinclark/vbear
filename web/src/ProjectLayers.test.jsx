@@ -458,3 +458,66 @@ it('leaves pads gray when the files cannot be read', async () => {
   expect(await screen.findByRole('button', { name: 'Agent instructions' })).toBeVisible();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+const padNames = (group) =>
+  within(screen.getByRole('group', { name: group })).getAllByRole('button').map((pad) => pad.querySelector('.pad-title').textContent);
+
+it('names and sorts files by their titles before anyone opens them', async () => {
+  const view = fixture();
+  view.layers[0].files = [
+    file('project', 'project.md', { title: 'Atlas rules' }),
+    file('project', 'documents/a-guide.md', { title: 'Zebra crossing' }),
+    file('project', 'documents/z-guide.md', { title: 'Apple picking' }),
+    file('project', 'skills/ship/SKILL.md', { title: 'Ship a release' }),
+  ];
+  setup({}, view);
+  await screen.findByRole('group', { name: 'atlas rules files' });
+  expect(padNames('atlas rules files')).toEqual(['Apple picking', 'Atlas rules', 'Ship a release', 'Zebra crossing']);
+});
+
+it('starts the first rules in project.md, ready to edit, with one title', async () => {
+  const view = fixture();
+  view.layers[0] = { ...view.layers[0], files: [] };
+  const { client } = setup(
+    {
+      saveLayerFile: vi.fn(async (_path, _repository, edit) => {
+        contents['project:project.md'] = edit.content;
+        const title = /^# (.+)$/m.exec(edit.content)[1];
+        return { ...view, layers: view.layers.map((layer) => (layer.id === 'project' ? { ...layer, files: [file('project', 'project.md', { title })] } : layer)) };
+      }),
+    },
+    view,
+  );
+  const before = contents['project:project.md'];
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'Write the first rules' }));
+    // Nothing asks for a name, because the file always has the same one.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const reader = within(screen.getByRole('region', { name: 'File editor' }));
+    expect(reader.getByText('project.md')).toBeVisible();
+    fireEvent.click(await reader.findByRole('button', { name: 'Add paragraph' }));
+    const paragraph = screen.getByRole('textbox', { name: 'Paragraph' });
+    fireEvent.change(paragraph, { target: { value: 'Push to your fork.' } });
+    fireEvent.blur(paragraph);
+    expect(reader.getByRole('heading', { name: 'Project rules' })).toBeVisible();
+    expect(padNames('atlas rules files')).toEqual(['Project rules']);
+    fireEvent.click(screen.getByRole('button', { name: 'Review and save' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save to atlas' }));
+    expect(await screen.findByText('Saved project.md. New chats use it.')).toBeVisible();
+    expect(client.saveLayerFile.mock.calls[0][2].content).toBe('# Project rules\n\nPush to your fork.\n');
+    expect(padNames('atlas rules files')).toEqual(['Project rules']);
+    expect(await within(screen.getByRole('region', { name: 'File editor' })).findByRole('heading', { name: 'Project rules' })).toBeVisible();
+    // The saved file opens for reading.
+    expect(screen.queryByRole('button', { name: 'Add paragraph' })).toBeNull();
+  } finally {
+    contents['project:project.md'] = before;
+  }
+});
+
+it('keeps the title someone gives new rules after they are saved', async () => {
+  const view = fixture();
+  view.layers[1].files = [file('shared/python', 'rules.md', { title: 'House style' })];
+  setup({}, view);
+  fireEvent.click(await screen.findByRole('button', { name: 'Python services' }));
+  expect(padNames('Python services files')).toEqual(['House style']);
+});

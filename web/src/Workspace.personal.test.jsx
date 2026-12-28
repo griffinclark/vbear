@@ -18,6 +18,12 @@ async function openRepository(name) {
   fireEvent.click(await within(screen.getByRole('dialog')).findByRole('button', { name }));
 }
 
+async function viewVersion(version) {
+  await option('Version history');
+  fireEvent.click(await screen.findByRole('button', { name: (name) => name.startsWith(version) }));
+  fireEvent.click(screen.getByRole('button', { name: 'View files' }));
+}
+
 async function openFile(path) {
   fireEvent.change(await screen.findByRole('textbox', { name: 'Find a file' }), { target: { value: path } });
   const contents = within(screen.getByRole('complementary', { name: 'Harness contents' }));
@@ -125,6 +131,7 @@ it.each([true, false])('derives new versions explicitly from the selected primar
     index: async () => ({ primary: original.digest, releases: [latest, original], current: latest.digest }),
     read: async (digest) => digest === original.digest ? { ...original, files: [source] }
       : { ...latest, files: present ? [current] : [{ path: 'AGENTS.md', content: 'Different file.' }] },
+    history: async () => ({ versions: [] }),
     selectPrimary: vi.fn(), publish: vi.fn(),
   };
   render(<Workspace client={client} />);
@@ -143,8 +150,7 @@ it.each([true, false])('derives new versions explicitly from the selected primar
   expect(review.getByText(/The selected primary edition\./)).toBeVisible();
   expect(review.getByText(/Derived from the selected edition\./)).toBeVisible();
   fireEvent.click(review.getByRole('button', {name:'Back to editing'}));
-  await option('Version history');
-  fireEvent.click(screen.getAllByRole('button', {name:'View files'})[0]);
+  await viewVersion('2.0');
   expect(await screen.findByText(present ? current.content : 'Different file.')).toBeVisible();
   expect(client.selectPrimary).not.toHaveBeenCalled();
   expect(client.publish).not.toHaveBeenCalled();
@@ -365,6 +371,7 @@ function editions() {
   return {
     index: async () => ({ primary: 'first', current: 'second', releases: [latest, original] }),
     read: async (digest) => (digest === 'first' ? original : latest),
+    history: async () => ({ versions: [] }),
     selectPrimary: vi.fn(),
     publish: vi.fn(),
   };
@@ -380,8 +387,7 @@ async function editParagraph(from, to) {
 it('reviews a draft beside its own files, even from another release', async () => {
   render(<Workspace client={editions()} />);
   await editParagraph('The first edition.', 'My edit.');
-  await option('Version history');
-  fireEvent.click(screen.getAllByRole('button', { name: 'View files' })[0]);
+  await viewVersion('2');
   expect(await screen.findByText('The second edition.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Review 1 edited file' }));
   expect(await screen.findByRole('region', { name: 'Review changes' })).toBeVisible();

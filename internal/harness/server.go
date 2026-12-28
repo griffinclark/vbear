@@ -53,6 +53,10 @@ func (l Library) api(w http.ResponseWriter, r *http.Request) {
 		result = map[string]bool{"local": true, "layers": true, "skills": true}
 	case r.Method == "GET" && route == "":
 		result, err = l.Catalog()
+	case r.Method == "GET" && route == "/history":
+		var versions []VersionChanges
+		versions, err = l.History()
+		result = map[string]any{"versions": versions}
 	case r.Method == "GET" && strings.HasPrefix(route, "/releases/"):
 		result, err = l.Read(strings.TrimPrefix(route, "/releases/"))
 	case r.Method == "POST":
@@ -86,9 +90,23 @@ func (l Library) api(w http.ResponseWriter, r *http.Request) {
 			}
 			if route == "/repositories/register" {
 				result, err = l.Register(input.Path)
-			} else {
+			} else if err = l.projectPresent(input.Path); err == nil {
 				result, err = l.editorView(input.Path)
 			}
+		case route == "/repositories/remove" || route == "/repositories/move":
+			var input struct {
+				Path string `json:"path"`
+				To   string `json:"to"`
+			}
+			if err = readJSON(http.MaxBytesReader(w, r.Body, 16384), &input); err != nil {
+				break
+			}
+			if route == "/repositories/move" {
+				result, err = l.MoveMissing(input.Path, input.To)
+				break
+			}
+			err = l.RemoveMissing(input.Path)
+			result = map[string]bool{"ok": err == nil}
 		case route == "/repositories/layers" || strings.HasPrefix(route, "/repositories/layers/"):
 			var input struct {
 				Path       string   `json:"path"`
@@ -102,7 +120,9 @@ func (l Library) api(w http.ResponseWriter, r *http.Request) {
 			}
 			switch strings.TrimPrefix(route, "/repositories/layers") {
 			case "":
-				result, err = l.ProjectLayers(input.Path)
+				if err = l.projectPresent(input.Path); err == nil {
+					result, err = l.ProjectLayers(input.Path)
+				}
 			case "/document":
 				result, err = l.LayerDocument(input.Path, input.Layer, input.File)
 			case "/switch":
@@ -211,7 +231,11 @@ func sendResult(w http.ResponseWriter, status int, result any, err error) {
 		if errors.Is(err, ErrAgentRefresh) {
 			status = http.StatusBadGateway
 		}
-		sendJSON(w, status, map[string]string{"detail": err.Error()})
+		body := map[string]any{"detail": err.Error()}
+		if errors.As(err, new(missingProject)) {
+			body["gone"] = true
+		}
+		sendJSON(w, status, body)
 		return
 	}
 	sendJSON(w, 200, result)

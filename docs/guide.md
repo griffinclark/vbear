@@ -100,7 +100,7 @@ vbear skill export write-spec write-spec.zip
 
 ## Go back to an earlier version
 
-`vbear harness ui` lists every release. From the terminal, `vbear --json harness status` lists them with their digests. This makes one of them your primary again:
+In the editor, open **options**, then **Version history**. It shows what each version changed and marks the one in use. From the terminal, `vbear --json harness status` lists them with their digests. This makes one of them your primary again:
 
 ```sh
 vbear harness primary DIGEST
@@ -155,4 +155,5 @@ Delete the folders whose names start with `vbear-` in `~/.claude/skills` and `~/
 | Setup could not connect an agent | Update Claude Code or Codex and check that it starts. Then press **try again**, or run `vbear init` again. |
 | `has no origin remote` | Rules for one project need a Git remote named `origin`. Add one, or put the rules in the project's own `AGENTS.md`. |
 | `version "…" already exists` | Raise `version` in the file and import it again. |
+| The editor can't find a project's folder | Give it the new folder, or remove the project from the list. |
 | No browser opens | Copy the link that `vbear harness ui` prints. It works only on this computer and only while the command runs. |

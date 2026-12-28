@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { findFile, options, scope } from './workbench';
+import { findFile, options, scope, versionFiles } from './workbench';
 import AxeBuilder from '@axe-core/playwright';
 
 const base = '/api/v1/harness-library';
@@ -42,6 +42,8 @@ async function fixture(page, { populated = true, stale = false } = {}) {
       releases[current] = body.release;
       return send({ digest: current }, 201);
     }
+    if (path === base + '/history') return send({ versions: Object.keys(releases).map((digest, i) => ({ digest, first: i === 0,
+      changes: i === 0 ? [] : [{ path: 'guides/verification.md', title: 'Verification', how: 'changed' }] })) });
     if (path.startsWith(base + '/releases/')) return send(releases[path.split('/').at(-1)]);
     if (path.endsWith('/install')) repositories.push({ path: body.path, digest: body.digest });
     if (path.endsWith('/rollback')) repositories.length = 0;
@@ -70,9 +72,7 @@ test('read a linked guide, search contents, publish an edit and reopen its relea
   await page.getByRole('button', { name: 'Publish new release' }).click();
   await expect(page.getByText('Version 1.1 published.', { exact: true })).toBeVisible();
   await page.reload();
-  await options(page, 'Version history');
-  const latest = page.getByRole('listitem').filter({ hasText: '1.1' });
-  await latest.getByRole('button', { name: 'View files' }).click();
+  await versionFiles(page, '1.1');
   const download = page.waitForEvent('download');
   await options(page, 'Export release');
   expect((await download).suggestedFilename()).toBe('vbear-harness-1.1.json');

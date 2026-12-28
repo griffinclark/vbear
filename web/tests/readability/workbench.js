@@ -10,6 +10,14 @@ export async function scope(page, name) {
   await page.getByRole('dialog', { name: 'Choose scope' }).getByRole('button', { name, exact: true }).click();
 }
 
+/** Opens the files of one version from the version history. */
+export async function versionFiles(page, version) {
+  await options(page, 'Version history');
+  await page.locator('.version-row').filter({ has: page.getByText(version, { exact: true }) }).click();
+  await expect(page.getByRole('region', { name: 'Version' }).getByRole('heading', { name: version, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'View files' }).click();
+}
+
 // A phone shows either the pads or one file.
 export async function contents(page) {
   await expect(page.locator('.wb-reader, .wb-side').filter({ visible: true }).first()).toBeVisible();

@@ -38,6 +38,12 @@ export function slugify(name) {
 }
 const eolOf = (text) => text.match(/\r\n?|\n/)?.[0] || '\n';
 
+/** The heading that names a Markdown file. A list of files has it before their text is here. */
+export const headingOf = (file) =>
+  typeof file.content === 'string'
+    ? /^(?:\uFEFF)?# +([^\r\n]+)$/m.exec(file.content)?.[1]?.trim()
+    : file.title;
+
 export function fileInfo(file) {
   const { path, content = '' } = file;
   const name = path.split('/').at(-1);
@@ -54,7 +60,7 @@ export function fileInfo(file) {
   else if (/\.md$/i.test(name)) kind = 'guide';
   else if (file.executable || /^tools\//.test(path) || /\.(?:py|sh|js|mjs|cjs|ts|sql|rb|go|rs)$/i.test(name))
     kind = 'tool';
-  const heading = /^(?:\uFEFF)?# +([^\r\n]+)$/m.exec(content)?.[1]?.trim();
+  const heading = headingOf(file);
   let title = name;
   if (kind === 'skill' || kind === 'role') title = heading || path.split('/').at(-2);
   else if (path === 'AGENTS.md') title = 'Agent instructions';

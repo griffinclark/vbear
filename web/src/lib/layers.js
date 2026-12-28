@@ -1,4 +1,4 @@
-import { fileInfo, fileKinds, slugify, validateNewPath } from './workbenchFiles';
+import { fileInfo, fileKinds, headingOf, slugify, validateNewPath } from './workbenchFiles';
 
 // A layer is one source of what agents follow in a project: its own rules, a
 // shared subharness, or the harness every project uses.
@@ -51,8 +51,7 @@ export function layerFileInfo(file) {
   const info = fileInfo(file);
   const name = { 'project.md': 'Project rules', 'rules.md': 'Rules' }[file.path];
   if (!name) return info;
-  const title = typeof file.content === 'string' ? info.title : name;
-  return { ...info, kind: 'instructions', group: fileKinds.instructions[1], title };
+  return { ...info, kind: 'instructions', group: fileKinds.instructions[1], title: headingOf(file) || name };
 }
 
 /** Where a new file can go in a layer. Agents read only these folders. */
