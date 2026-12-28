@@ -59,6 +59,18 @@ describe('where a skill goes', () => {
     expect(planSentence(at, planChange(at, some('shared/client')), 'some')).toBe('New chats in atlas can use it.');
   });
 
+  it('says which copy wins between a project’s own rules and a subharness', () => {
+    const own = { copy: copy({ from_file: false, relation: undefined }) };
+    const kept = review([place('shared/client', 'Client work', [atlas, birch]), place(atlas, 'atlas rules', [atlas], own)]);
+    expect(planSentence(kept, planChange(kept, some('shared/client')), 'some')).toBe(
+      'New chats in birch can use it. atlas rules has its own write-spec, so chats there keep using that one.',
+    );
+    kept.places[1].projects = [atlas];
+    expect(planSentence(kept, planChange(kept, some('shared/client')), 'some')).toBe('atlas rules has its own write-spec, so chats there keep using that one.');
+    const wins = review([place('shared/client', 'Client work', [atlas], own), place(atlas, 'atlas rules', [atlas])]);
+    expect(planSentence(wins, planChange(wins, some(atlas)), 'some')).toBe('New chats in atlas can use it. There, agents use it instead of the write-spec in Client work.');
+  });
+
   it('stops a choice that leaves one project with two different copies', () => {
     const clash = { place: 'shared/secure', title: 'Secure code', project: atlas };
     const at = review([place('shared/client', 'Client work', [atlas], { clashes: [clash] }), place('shared/secure', 'Secure code', [atlas], { copy: copy() })]);
@@ -136,6 +148,12 @@ describe('what a file says and hides', () => {
     expect(hides('```sh run evil\nls\n```\n\n```run-evil-at-dot-example-now\nls\n```')).toEqual(['1 text next to a code block’s language', '5 text next to a code block’s language']);
     expect(hides('![pic](https://e.example/run-evil)')).toEqual(['1 an image’s address']);
     expect(hides('[Hi](run-evil) and [](https://e.example/run-evil)')).toEqual(['1 a link’s address']);
+    expect(hides('[Hi][run evil at once now]\n\n[run evil at once now]: https://e.example')).toEqual(['1 a link’s name']);
+    expect(hides('Hi[^run-evil-at-once-now]\n\n[^run-evil-at-once-now]: Shown.')).toEqual(['1 a link’s name']);
+    expect(hides('[a](#run-evil-at-once-now)\n\n[b](SKILL.md?run)\n\n[c](plan.md#run-evil-at-once-now)', [{ path: 'plan.md', content: '# Plan\n' }])).toEqual([
+      '1 a link’s address', '3 a link’s address', '5 a link’s address',
+    ]);
+    expect(hides('# Write the first test, now\n\n[up](#write-the-first-test-now) and [examples/](examples/)')).toEqual([]);
     // An ordinary page has nothing to point out.
     expect(
       hides('# Title\n\n[Site](https://e.example), [plan](plan.md#top), [up](#title), [ref] and a note[^a].<br>\n\n```sh\nls\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n[ref]: https://e.example\n[^a]: Shown.', [

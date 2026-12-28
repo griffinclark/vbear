@@ -390,7 +390,7 @@ func TestAgentSetupExposesPrimarySkillsToClaude(t *testing.T) {
 	}
 	stub := testGet(t, skills, "check-results/SKILL.md")
 	name, err := skillDocumentName(stub, "")
-	if err != nil || name != "check-results" || !strings.Contains(stub, "description: Verify original behavior.") || !strings.Contains(stub, "`read_skill` tool with name `check-results`") {
+	if err != nil || name != "check-results" || !strings.Contains(stub, `description: "Verify original behavior."`) || !strings.Contains(stub, "`read_skill` tool with name `check-results`") {
 		t.Fatalf("stub %q %v", stub, err)
 	}
 	if _, err := os.Stat(filepath.Join(skills, "retired")); !errors.Is(err, fs.ErrNotExist) {

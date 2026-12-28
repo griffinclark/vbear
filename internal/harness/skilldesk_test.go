@@ -327,3 +327,14 @@ func TestReviewReportsASaveThatOutlastsThePage(t *testing.T) {
 		}
 	}
 }
+
+func TestACrashWhileSavingEndsTheReview(t *testing.T) {
+	desk := newSkillDesk(Library{}, &SkillRequest{})
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = desk.save(func() (SkillChange, error) { panic("crash") }, func(SkillChange) { t.Error("a crash was reported as saved") })
+	}()
+	if got := desk.result(); got.Status != "closed" {
+		t.Fatalf("gave %+v", got)
+	}
+}

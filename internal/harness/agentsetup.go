@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/griffinclark/vbear/internal/config"
-	"gopkg.in/yaml.v3"
 )
 
 const agentPluginVersion = "2.2.0"
@@ -242,11 +241,14 @@ func claudeSkillStub(content, name, body string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	front, err := yaml.Marshal(map[string]string{"name": name, "description": strings.TrimSpace(header.Description)})
-	if err != nil {
-		return "", err
+	// A reader that ends the settings at any --- would take the rest of the
+	// description for the text of the skill, where commands run. So the settings
+	// have no two hyphens in a row.
+	line := func(key, value string) string {
+		quoted := tomlString(strings.Join(strings.Fields(value), " "))
+		return key + ": " + strings.ReplaceAll(quoted, "--", `-\x2d`) + "\n"
 	}
-	return "---\n" + string(front) + "---\n\n" + skillStubMarker + "\n\n" + body, nil
+	return "---\n" + line("name", name) + line("description", header.Description) + "---\n\n" + skillStubMarker + "\n\n" + body, nil
 }
 
 // removeStaleStubs deletes generated entries for skills no longer in the

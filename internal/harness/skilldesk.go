@@ -121,23 +121,28 @@ func (d *skillDesk) end() {
 
 // save runs a change and then settles what the review will report. A page that
 // went away meanwhile has nobody left who could undo it.
-func (d *skillDesk) save(run func() (SkillChange, error), settle func(SkillChange)) (SkillChange, error) {
+func (d *skillDesk) save(run func() (SkillChange, error), settle func(SkillChange)) (change SkillChange, err error) {
 	d.mu.Lock()
 	d.saving++
 	d.mu.Unlock()
-	change, err := run()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.saving--
-	d.saved.Broadcast()
-	due := d.due
-	if err == nil && d.request != nil {
-		settle(change)
-	}
-	if due && d.saving == 0 {
-		d.stay()
-		d.end()
-	}
+	finished := false
+	// Deferred, so that a crash in run can't leave the review waiting.
+	defer func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.saving--
+		d.saved.Broadcast()
+		due := d.due
+		if finished && err == nil && d.request != nil {
+			settle(change)
+		}
+		if due && d.saving == 0 {
+			d.stay()
+			d.end()
+		}
+	}()
+	change, err = run()
+	finished = true
 	return change, err
 }
 

@@ -214,9 +214,7 @@ func (a *App) addSkill(l harness.Library, pkg harness.SkillPackage, ids []string
 	for _, s := range change.Saved {
 		added = append(added, s.Place)
 	}
-	if places := review.Overrides(added); len(places) > 0 {
-		change.Warnings = append(change.Warnings, fmt.Sprintf("Where %s is on, agents now use this %s instead of the one in the primary harness.", strings.Join(places, " or "), pkg.Name))
-	}
+	change.Warnings = append(change.Warnings, review.Overrides(added)...)
 	return a.printSkillOutcome(pkg, harness.SkillOutcome{Status: "added", Change: change})
 }
 

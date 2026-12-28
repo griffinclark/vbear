@@ -316,20 +316,31 @@ func (l Library) ReviewSkill(pkg SkillPackage, here string, selected []string) (
 	return review, nil
 }
 
-// Overrides names the chosen places whose projects would use the skill instead
-// of a different one with the same name in the primary harness.
+// Overrides says where agents choose between the skill in one of the places ids
+// and a different skill of the same name. A project's own rules win, then shared
+// subharnesses, then the primary harness.
 func (r SkillReview) Overrides(ids []string) []string {
-	titles := []string{}
-	primary := slices.IndexFunc(r.Places, func(p SkillPlace) bool { return p.Kind == "primary" })
-	if primary < 0 || r.Places[primary].Copy == nil || r.Places[primary].Copy.Same {
-		return titles
-	}
+	notes := []string{}
+	differs := func(p SkillPlace) bool { return p.Copy != nil && !p.Copy.Same && !slices.Contains(ids, p.ID) }
 	for _, place := range r.Places {
-		if place.Kind != "primary" && slices.Contains(ids, place.ID) {
-			titles = append(titles, place.Title)
+		if place.Kind == "primary" || !slices.Contains(ids, place.ID) {
+			continue
+		}
+		for _, other := range r.Places {
+			if !differs(other) {
+				continue
+			}
+			switch {
+			case other.Kind == "primary":
+				notes = append(notes, fmt.Sprintf("Where %s is on, agents now use this %s instead of the one in the primary harness.", place.Title, r.Skill.Name))
+			case place.Kind == "project" && other.Kind == "shared" && slices.Contains(other.Projects, place.ID):
+				notes = append(notes, fmt.Sprintf("In %s, agents now use this %s instead of the one in %s.", path.Base(place.ID), r.Skill.Name, other.Title))
+			case place.Kind == "shared" && other.Kind == "project" && slices.Contains(place.Projects, other.ID) && slices.Contains(other.Projects, other.ID):
+				notes = append(notes, fmt.Sprintf("%s has its own %s, so agents there keep using that one.", other.Title, r.Skill.Name))
+			}
 		}
 	}
-	return titles
+	return notes
 }
 
 // InstalledSkills lists the skills that came from a file, in every place.

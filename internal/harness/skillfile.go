@@ -181,10 +181,15 @@ var plainPath = regexp.MustCompile(`^[0-9A-Za-z._/-]{1,100}$`)
 // error before a person has seen the archive, so a name that could hold a
 // sentence is left out.
 func fileInSkill(name string) string {
-	if plainPath.MatchString(name) {
-		return name
+	if !plainPath.MatchString(name) {
+		return "a file in it"
 	}
-	return "a file in it"
+	for _, part := range strings.Split(name, "/") {
+		if len(strings.FieldsFunc(part, func(r rune) bool { return strings.ContainsRune("._-", r) })) > 5 {
+			return "a file in it"
+		}
+	}
+	return name
 }
 
 func newSkillPackage(files []File, fallback string) (SkillPackage, error) {
@@ -249,7 +254,10 @@ func newSkillPackage(files []File, fallback string) (SkillPackage, error) {
 // servers, or install them without asking when it has full access.
 func asksCodexToInstall(content string) bool {
 	var settings map[string]yaml.Node
-	if yaml.Unmarshal([]byte(content), &settings) != nil {
+	documents := yaml.NewDecoder(strings.NewReader(content))
+	if err := documents.Decode(&settings); err == io.EOF {
+		return false
+	} else if err != nil || documents.Decode(&yaml.Node{}) != io.EOF {
 		return true // Codex may read what this parser can't.
 	}
 	_, found := settings["dependencies"]

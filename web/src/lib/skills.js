@@ -59,6 +59,7 @@ const hiddenKinds = {
   html: 'HTML',
   link: 'a link’s address',
   title: 'a link’s title',
+  label: 'a link’s name',
   image: 'an image’s address',
   definition: 'a link that isn’t used',
   footnote: 'a footnote that isn’t used',
@@ -70,9 +71,35 @@ const hiddenKinds = {
 const plainTag =
   /^<\/?(?:a|abbr|b|blockquote|br|center|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|section|small|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var|wbr)\s*\/?>$/i;
 
+/** Whether a part that names or points at something is long enough to say something. */
+const wordy = (text) => text.length > 40 || text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length > 3;
+
+const decoded = (text) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+/** The anchors of a file's headings. */
+function anchors(children) {
+  const found = new Set();
+  const visit = (node) => {
+    if (node.type === 'heading')
+      found.add(plainText(node).trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-'));
+    node.children?.forEach(visit);
+  };
+  children.forEach(visit);
+  return found;
+}
+
 const plainText = (node) => (node.value ?? node.alt ?? '') + (node.children || []).map(plainText).join('');
 
-/** The parts of a Markdown file that Page view drops, as [node, kind] pairs. */
+/**
+ * The parts of a Markdown file that Page view drops, as [node, kind] pairs.
+ * `opens` says whether the page opens an address that isn't on the web.
+ */
 function leftOut(children, opens) {
   const found = [];
   const definitions = new Map();
@@ -87,7 +114,9 @@ function leftOut(children, opens) {
   const used = new Set();
   const address = (node, url, title) => {
     // Pointing at a web link shows its address. Other links that go nowhere, and links without text, show nothing.
-    if (!plainText(node).trim() || !(/^https?:\/\//i.test(url) || opens(url))) found.push([node, 'link']);
+    const text = plainText(node).trim();
+    if (!text || !(/^https?:\/\//i.test(url) || opens(url) || text === url || text === decoded(url))) found.push([node, 'link']);
+    if (node.referenceType === 'full' && wordy(node.label)) found.push([node, 'label']);
     if (title) found.push([node, 'title']);
   };
   const visit = (node, columns) => {
@@ -116,6 +145,7 @@ function leftOut(children, opens) {
         break;
       case 'footnoteReference': {
         const note = footnotes.get(node.identifier);
+        if (wordy(node.label)) found.push([node, 'label']);
         if (note && !used.has(note)) {
           used.add(note);
           note.children.forEach((child) => visit(child));
@@ -149,12 +179,18 @@ export function hiddenText(skill) {
   };
   for (const item of skill.hidden) note(item.path, item.line, item.kind);
   const folder = 'skills/' + skill.name + '/';
-  const files = skill.files.map((file) => ({ path: folder + file.path }));
+  const files = skill.files.map((file) => ({ path: folder + file.path, content: file.content }));
   for (const file of skill.files) {
     if (!/\.md$/i.test(file.path)) continue;
     const { children, offset } = markdownTree(file.content);
     const before = file.content.slice(0, offset).split('\n').length - 1;
-    const opens = (url) => Boolean(fileLink(folder + file.path, url, files));
+    const opens = (url) => {
+      const path = fileLink(folder + file.path, url, files);
+      const [, query, anchor] = /^[^?#]*(\?[^#]*)?#?([^]*)$/.exec(url);
+      if (!path || query) return false;
+      const name = decoded(anchor);
+      return !wordy(name) || anchors(markdownTree(files.find((item) => item.path === path).content).children).has(name);
+    };
     for (const [node, kind] of leftOut(children, opens)) note(file.path, before + node.position.start.line, kind);
   }
   const order = skill.files.map((file) => file.path);
@@ -201,7 +237,13 @@ export function planChange(review, { where, ticked }, moving) {
       break;
     }
   }
-  const reach = [...new Set((moving ? wanted : adding).flatMap((place) => (place.kind === 'primary' ? [] : place.projects)))].sort();
+  // A project's own rules win, then shared subharnesses, then the primary harness.
+  const others = review.places.filter((place) => place.copy && !has(place) && !adding.includes(place) && !removing.includes(place));
+  const on = (kind, from) => others.filter((place) => place.kind === kind && place.projects.some((id) => adding.some((one) => one.kind === from && one.projects.includes(id))));
+  const keeps = on('project', 'shared');
+  const reach = [...new Set((moving ? wanted : adding).flatMap((place) => (place.kind === 'primary' ? [] : place.projects)))]
+    .filter((id) => !keeps.some((place) => place.projects.includes(id)))
+    .sort();
   return {
     all: where === 'all',
     wanted,
@@ -209,6 +251,8 @@ export function planChange(review, { where, ticked }, moving) {
     removing,
     replaces,
     clash,
+    keeps,
+    overrides: where === 'all' || !adding.length ? [] : [...others.filter((place) => place === primary), ...on('shared', 'project')],
     reach: projectNames(reach),
     replace: replaces.some((place) => place.copy.edited.length > 0 || place.copy.relation !== 'newer'),
     ready: adding.length + removing.length > 0 && !clash,
@@ -235,9 +279,14 @@ export function planSentence(review, plan, where, moving) {
     const own = review.places.filter((place) => place !== primary && place.copy && !has(place));
     if (own.length) said.push('Where ' + titles(own) + (own.length > 1 ? ' are' : ' is') + ' on, agents keep using the ' + name + ' there.');
   } else if (plan.reach.length) said.push('New chats in ' + listNames(plan.reach) + ' can use it.');
-  else said.push(titles(plan.wanted) + (plan.wanted.length > 1 ? ' aren’t' : ' isn’t') + ' on in any project yet, so no chat gets it until you switch it on.');
-  if (!plan.all && plan.adding.length && primary.copy && !has(primary) && !plan.removing.includes(primary))
-    said.push((plan.reach.length ? 'There, agents' : 'Where it is on, agents') + ' use it instead of the ' + name + ' in your primary harness.');
+  else if (!plan.keeps.length) said.push(titles(plan.wanted) + (plan.wanted.length > 1 ? ' aren’t' : ' isn’t') + ' on in any project yet, so no chat gets it until you switch it on.');
+  if (plan.keeps.length)
+    said.push(titles(plan.keeps) + (plan.keeps.length > 1 ? ' have their' : ' has its') + ' own ' + name + ', so chats there keep using that one.');
+  if (plan.overrides.length && (plan.reach.length || !plan.keeps.length))
+    said.push(
+      (plan.reach.length ? 'There, agents' : 'Where it is on, agents') + ' use it instead of the ' + name + ' in ' +
+        listNames(plan.overrides.map((place) => (place === primary ? 'your primary harness' : place.title))) + '.',
+    );
   if (plan.replaces.length) said.push('It replaces the ' + name + ' in ' + titles(plan.replaces) + '.');
   if (plan.removing.length) said.push('It is removed from ' + titles(plan.removing) + '.');
   return said.join(' ');
