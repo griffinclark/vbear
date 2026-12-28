@@ -1,7 +1,7 @@
 name: release
 
-# A version tag builds the release files and attaches them to a draft. A person
-# reads the draft and publishes it. docs/releasing.md has every step.
+# A version tag builds the release files and attaches them to a draft.
+# scripts/release.py pushes the tag, checks the draft and publishes it.
 on:
   push:
     tags: ["v*"]

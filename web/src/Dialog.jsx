@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 export function Dialog({ title, children, onClose }) {
   const ref = useRef(null);
-  useEffect(() => {
+  // Closing it while it is still in the page gives focus back to the button that opened it.
+  useLayoutEffect(() => {
     const el = ref.current;
     el.showModal();
     return () => { if (el.open) el.close(); };

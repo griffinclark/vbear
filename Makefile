@@ -22,5 +22,6 @@ test: web/node_modules
 check: test
 	test -z "$$(gofmt -l cmd internal starter web/*.go)"
 	go vet ./...
+	python3 -B scripts/test_release.py
 	cd web && npx playwright install chromium
 	cd web && npm run test:readability && npm run test:system

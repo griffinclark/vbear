@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, FileBox, Package, X } from 'lucide-react';
 import { WorkbenchHeader } from './WorkbenchHeader';
 import { WorkbenchFiles } from './WorkbenchFiles';
+import { HeaderSlot } from './Pads';
 import { LocalProject } from './ProjectLayers';
 import { validateWorkbenchFile } from './lib/workbenchFiles';
 import './workbench.css';
@@ -105,6 +106,7 @@ export function Workspace({ client }) {
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [toolSlot, setToolSlot] = useState(null);
   // A skill being added, changed or moved: undefined until this program has said
   // whether it can do that, then null or what AddSkill needs to start.
   const [skill, setSkill] = useState(client.skills ? undefined : null);
@@ -187,7 +189,7 @@ export function Workspace({ client }) {
     location.scope === 'edition' && Boolean(location.digest) && location.digest !== index?.current;
   // A draft can move onto the latest base during reconciliation. Keep that exact
   // source visible after the move, even if the personal selection is still older.
-  const readOnly = historic
+  const readOnly = historic && !here
     ? 'This earlier version is read-only.'
     : draft && !here
       ? 'Review your open draft before starting another harness edit.'
@@ -231,6 +233,7 @@ export function Workspace({ client }) {
     setFault('');
     setNotice('');
     setDialog(null);
+    setReviewing(false);
   }
   function openSkill(request) {
     const from = location;
@@ -311,7 +314,7 @@ export function Workspace({ client }) {
     setFault('');
     setRetry((n) => n + 1);
   }
-  async function selectPrimary(base, digest) {
+  async function selectPrimary(base, digest, version) {
     setBusy(true);
     setFault('');
     try {
@@ -335,7 +338,7 @@ export function Workspace({ client }) {
       setFault(warning);
       setNotice(
         observed.primary === digest
-          ? 'Your primary harness was saved.'
+          ? (version ? 'Version ' + version + ' published as' : 'Changed') + ' your primary harness.'
           : 'Your primary changed again. Showing the latest selection.',
       );
     } finally {
@@ -346,7 +349,7 @@ export function Workspace({ client }) {
     const file = location.file;
     try {
       if (adoption) {
-        await selectPrimary(adoption.primaryBase, digest);
+        await selectPrimary(adoption.primaryBase, digest, version);
       } else {
         await refresh();
         go('edition', { digest, file });
@@ -361,7 +364,11 @@ export function Workspace({ client }) {
           (adoption ? 'Review your primary selection. ' : 'Refresh to reopen the release. ') +
           cause.message,
       );
-    } finally { setReviewing(false); }
+    } finally {
+      setReviewing(false);
+      // The review and the button that opened it are both gone.
+      requestAnimationFrame(() => document.getElementById('main-content')?.focus({ preventScroll: true }));
+    }
   }
   function publishDraft(version, adopt) {
     for (const [path, content] of draft.changes) {
@@ -459,6 +466,14 @@ export function Workspace({ client }) {
   }
   const isBusy = busy || notebook.busy;
   const openPrimary = (file = '') => go('primary', { file: typeof file === 'string' ? file : '' });
+  function openReview() {
+    // The review covers the draft's own files, so show those beside it.
+    if (!here) {
+      if (personal && draft.originBase === index.primary) go('primary');
+      else go('edition', { digest: draft.base });
+    }
+    setReviewing(true);
+  }
   const onRepository = (id) => go('repository', { repository: id });
   async function registered(r) {
     await refresh();
@@ -490,280 +505,313 @@ export function Workspace({ client }) {
       </>
     );
   };
+  const showsFiles =
+    Boolean(index) &&
+    skill !== undefined &&
+    (location.scope === 'repository' ? Boolean(row) : fileScope && Boolean(activeDigest));
+  useEffect(() => {
+    // Someone may still want to undo, so that message waits for them.
+    if (!notice || notice.undo || !showsFiles) return;
+    const timer = setTimeout(() => setNotice(''), 8000);
+    return () => clearTimeout(timer);
+  }, [notice, showsFiles]);
+  const review = Boolean(reviewing && draft && fileScope);
   return (
-    <div className="workbench">
-      <a href="#main-content" className="skip-link">
-        Skip to editor
-      </a>
-      <WorkbenchHeader
-        scope={location.scope}
-        repositories={repositories}
-        repository={row}
-        disabled={isBusy}
-        onPrimary={openPrimary}
-        onRepository={onRepository}
-        onAddRepository={index ? () => setDialog({ type: 'add' }) : undefined}
-        options={options}
-        title={
-          skill?.request?.place ? 'Change where a skill applies' : skill?.request?.replacing ? 'Update a skill' : 'Add a skill'
-        }
-        onClose={skill?.ended ? undefined : () => closeSkill(skill?.saved ? 'done' : 'cancel')}
-      >
-        {fileScope && draft && (
-          <button className="primary" disabled={isBusy} onClick={() => setReviewing(true)}>
-            Review changes
-          </button>
-        )}
-      </WorkbenchHeader>
-      <main id="main-content" tabIndex={-1}>
-        {(fault || readError) && (
-          <div className="message problem" role="alert">
-            <CircleAlert size={17} />
-            <span>{fault || readError}</span>
-            <button onClick={reload}>Refresh</button>
-          </div>
-        )}
-        {notice && (
-          <div className="message" role="status">
-            <Check size={17} />
-            <span>{notice.text || notice}</span>
-            {notice.undo && (
-              <button disabled={isBusy} onClick={notice.undo}>
-                Undo
-              </button>
-            )}
-            <button className="icon-only" aria-label="Dismiss message" onClick={() => setNotice('')}>
-              <X size={15} />
-            </button>
-          </div>
-        )}
-        {((!index && !fault && location.scope !== 'skill') || (skill === undefined && !fault)) && (
-          <p className="bench-empty" role="status">
-            Opening harness…
-          </p>
-        )}
-        {location.scope === 'skill' &&
-          skill !== undefined &&
-          (skill?.ended ? (
-            <section className="skill-upload">
-              <h2>{skill.saved ? 'All done' : 'Nothing was added'}</h2>
-              <p>You can close this page and go back to your terminal or chat.</p>
-            </section>
-          ) : (
-            <AddSkill
-              client={client}
-              request={skill?.request}
-              command={skill?.command}
-              onSaved={skillSaved}
-              onUndone={() => skillSaved(null)}
-              onSee={seeSkill}
-              onClose={closeSkill}
-            />
-          ))}
-        {index &&
-          skill !== undefined &&
-          fileScope &&
-          (primary && personal && !index.primary ? (
-            <div className="bench-body">
-              <PrimaryHarness
-                index={index}
-                busy={isBusy}
-                onCreate={() => start('create')}
-                onImport={() => start('import')}
-                onChoose={() => setDialog({ type: 'choice' })}
-              />
-            </div>
-          ) : activeDigest ? (
-            <>
-              {location.scope === 'edition' && (
-                <div className="edition-caption">
-                  <span>
-                    {release?.name} {release?.version}
-                  </span>
-                  <button onClick={openPrimary}>Back to primary</button>
-                </div>
-              )}
-              {release ? (
-                <WorkbenchFiles
-                  key={activeDigest}
-                  release={here ? draft.release : release}
-                  editable={!readOnly && !isBusy}
-                  readOnlyNote={readOnly}
-                  changes={here ? draft.changes : undefined}
-                  initialPath={location.file}
-                  onSelectFile={selectFile}
-                  describeFile={activeDigest === index.primary ? describePrimary : undefined}
-                  banner={
-                    activeDigest === index.primary
-                      ? (path) => (
-                          <SkillOrigin skills={installed} place="primary" path={path} disabled={isBusy} onAction={skillAction} />
-                        )
-                      : undefined
-                  }
-                  onChange={(path, text) => {
-                    selectFile(path);
-                    notebook.edit(
-                      here ? draft.base : activeDigest,
-                      here ? draft.release : release,
-                      path,
-                      text,
-                      index.current,
-                      index.primary,
-                    );
-                  }}
-                />
-              ) : (
-                !readError && (
-                  <p className="bench-empty" role="status">
-                    Loading harness files…
-                  </p>
-                )
-              )}
-            </>
-          ) : (
-            <div className="bench-body">
-              <h2>Create your first harness</h2>
-              <button className="primary" onClick={() => start('create')}>
-                Create a harness
-              </button>{' '}
-              <button onClick={() => start('import')}>Import release</button>
-            </div>
-          ))}
-        {index &&
-          location.scope === 'repository' &&
-          (row ? (
-            <LocalProject
-              key={row.id + ':' + skillChanges}
-              row={row}
-              client={client}
-              index={index}
-              drafts={repoDrafts.get(row.id)}
-              onDraft={editRepository}
-              onBusy={setBusy}
-              onPrimary={openPrimary}
-              onRegister={(path) => setDialog({ type: 'register', path })}
-              onSkill={skillAction}
-              initialPath={location.file}
-              onSelectFile={selectFile}
-            />
-          ) : (
-            <div className="bench-body">Repository unavailable. Choose another scope.</div>
-          ))}
-        {index && location.scope === 'history' && (
-          <section className="bench-body">
-            <h2>Version history</h2>
-            {index.releases.length ? (
-              <ul className="records">
-                {index.releases.map((r) => (
-                  <li key={r.digest}>
-                    <Package size={18} />
-                    <div className="record-title">
-                      <strong>{r.name}</strong>
-                      <details>
-                        <summary>Release details</summary>
-                        <span>{r.source}</span>
-                        <code>{r.digest}</code>
-                      </details>
-                    </div>
-                    <span className="version">{r.version}</span>
-                    <span className="list-date">{prettyDate(r.created_at)}</span>
-                    <button onClick={() => go('edition', { digest: r.digest })}>View files</button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>No releases yet.</p>
-            )}
-          </section>
-        )}
-        {index && location.scope === 'installations' && (
-          <section className="bench-body">
-            <Repositories
-              index={index}
-              current={index.releases.find((r) => r.digest === index.current)}
-              onLibrary={openPrimary}
-              onAction={repositoryAction}
-              busy={isBusy}
-            />
-          </section>
-        )}
-      </main>
-      {dialog?.type === 'choice' && (
-        <ReleaseChoice
-          index={index}
-          primary={primaryRelease}
-          busy={busy}
-          onSelect={selectPrimary}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog?.type === 'import' && (
-        <ImportForm
-          busy={busy}
-          forPrimary={dialog.forPrimary}
-          onClose={() => setDialog(null)}
-          onSubmit={publish}
-        />
-      )}
-      {dialog?.type === 'create' && (
-        <ReleaseEditor
-          busy={busy}
-          forPrimary={dialog.forPrimary}
-          onClose={() => setDialog(null)}
-          onPublish={create}
-        />
-      )}
-      {dialog?.type === 'install' && (
-        <RepositoryDialog
-          action="install"
-          release={dialog.release}
-          digest={dialog.digest}
-          busy={busy}
-          onAction={repositoryAction}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog?.type === 'remove-skill' && (
-        <RemoveSkill
-          client={client}
-          skill={dialog.skill}
-          copies={dialog.copies}
-          onClose={() => setDialog(null)}
-          onRemoved={skillRemoved}
-        />
-      )}
-      {['add', 'register'].includes(dialog?.type) && (
-        <RegisterRepository
-          path={dialog.path || ''}
-          client={client}
-          onClose={() => setDialog(null)}
-          onRegistered={registered}
-        />
-      )}
-      {reviewing && draft && (
-        <NotebookReview
-          release={draft.release}
-          changes={draft.changes}
-          primaryVersion={primaryRelease?.version}
-          currentEdition={
-            draft.base !== draft.publicationBase
-              ? index?.releases.find((r) => r.digest === draft.publicationBase)
-              : undefined
+    <HeaderSlot.Provider value={toolSlot}>
+      <div className={'workbench' + (showsFiles ? ' workbench-fixed' : '')}>
+        <a href="#main-content" className="skip-link">
+          Skip to editor
+        </a>
+        <WorkbenchHeader
+          scope={location.scope}
+          repositories={repositories}
+          repository={row}
+          disabled={isBusy}
+          onPrimary={openPrimary}
+          onRepository={onRepository}
+          onAddRepository={index ? () => setDialog({ type: 'add' }) : undefined}
+          options={options}
+          toolsRef={setToolSlot}
+          title={
+            skill?.request?.place ? 'Change where a skill applies' : skill?.request?.replacing ? 'Update a skill' : 'Add a skill'
           }
-          allowAdopt={personal && draft.primaryBase !== undefined}
-          busy={notebook.busy}
-          stale={draft.publicationBase !== index?.current}
-          conflicts={notebook.conflicts}
-          onClose={() => setReviewing(false)}
-          onPublish={publishDraft}
-          onDiscard={() => {
-            notebook.discard();
-            setReviewing(false);
-          }}
-          onReconcile={notebook.reconcile}
-          onResolve={notebook.resolve}
-        />
-      )}
-    </div>
+          onClose={skill?.ended ? undefined : () => closeSkill(skill?.saved ? 'done' : 'cancel')}
+        >
+          {fileScope && draft && !review && (
+            <button className="wb-key wb-go" disabled={isBusy} onClick={openReview}>
+              Review {draft.changes.size} edited {draft.changes.size === 1 ? 'file' : 'files'}
+            </button>
+          )}
+          {/* Beside the pads, a banner would push them down. */}
+          {showsFiles && (
+            <span className="wb-said" role="status">
+              {notice.text || notice}
+            </span>
+          )}
+          {showsFiles && notice.undo && (
+            <button type="button" className="wb-key" disabled={isBusy} onClick={notice.undo}>
+              Undo
+            </button>
+          )}
+        </WorkbenchHeader>
+        <main id="main-content" tabIndex={-1}>
+          {(fault || readError) && (
+            <div className="message problem" role="alert">
+              <CircleAlert size={17} />
+              <span>{fault || readError}</span>
+              <button onClick={reload}>Refresh</button>
+            </div>
+          )}
+          {notice && !showsFiles && (
+            <div className="message" role="status">
+              <Check size={17} />
+              <span>{notice.text || notice}</span>
+              {notice.undo && (
+                <button disabled={isBusy} onClick={notice.undo}>
+                  Undo
+                </button>
+              )}
+              <button className="icon-only" aria-label="Dismiss message" onClick={() => setNotice('')}>
+                <X size={15} />
+              </button>
+            </div>
+          )}
+          {((!index && !fault && location.scope !== 'skill') || (skill === undefined && !fault)) && (
+            <p className="bench-empty" role="status">
+              Opening harness…
+            </p>
+          )}
+          {location.scope === 'skill' &&
+            skill !== undefined &&
+            (skill?.ended ? (
+              <section className="skill-upload">
+                <h2>{skill.saved ? 'All done' : 'Nothing was added'}</h2>
+                <p>You can close this page and go back to your terminal or chat.</p>
+              </section>
+            ) : (
+              <AddSkill
+                client={client}
+                request={skill?.request}
+                command={skill?.command}
+                onSaved={skillSaved}
+                onUndone={() => skillSaved(null)}
+                onSee={seeSkill}
+                onClose={closeSkill}
+              />
+            ))}
+          {index &&
+            skill !== undefined &&
+            fileScope &&
+            (primary && personal && !index.primary ? (
+              <div className="bench-body">
+                <PrimaryHarness
+                  index={index}
+                  busy={isBusy}
+                  onCreate={() => start('create')}
+                  onImport={() => start('import')}
+                  onChoose={() => setDialog({ type: 'choice' })}
+                />
+              </div>
+            ) : activeDigest ? (
+              <>
+                {location.scope === 'edition' && (
+                  <div className="edition-caption">
+                    <span>
+                      {release?.name} {release?.version}
+                    </span>
+                    <button disabled={isBusy} onClick={openPrimary}>
+                      Back to primary
+                    </button>
+                  </div>
+                )}
+                <div className={'wb-desk' + (review ? ' wb-desk-review' : '')}>
+                  {release ? (
+                    <WorkbenchFiles
+                      key={activeDigest}
+                      release={here ? draft.release : release}
+                      editable={!readOnly && !isBusy}
+                      readOnlyNote={readOnly}
+                      changes={here ? draft.changes : undefined}
+                      initialPath={location.file}
+                      onSelectFile={selectFile}
+                      reviewing={review ? draft.changes : undefined}
+                      onLeaveReview={() => setReviewing(false)}
+                      busy={notebook.busy}
+                      describeFile={activeDigest === index.primary ? describePrimary : undefined}
+                      banner={
+                        activeDigest === index.primary
+                          ? (path) => (
+                              <SkillOrigin skills={installed} place="primary" path={path} disabled={isBusy} onAction={skillAction} />
+                            )
+                          : undefined
+                      }
+                      onChange={(path, text) => {
+                        selectFile(path);
+                        notebook.edit(
+                          here ? draft.base : activeDigest,
+                          here ? draft.release : release,
+                          path,
+                          text,
+                          index.current,
+                          index.primary,
+                        );
+                      }}
+                    />
+                  ) : (
+                    !readError && (
+                      <p className="bench-empty" role="status">
+                        Loading harness files…
+                      </p>
+                    )
+                  )}
+                  {review && (
+                    <NotebookReview
+                      release={draft.release}
+                      changes={draft.changes}
+                      primaryVersion={primaryRelease?.version}
+                      currentEdition={
+                        draft.base !== draft.publicationBase
+                          ? index?.releases.find((r) => r.digest === draft.publicationBase)
+                          : undefined
+                      }
+                      allowAdopt={personal && draft.primaryBase !== undefined}
+                      busy={notebook.busy}
+                      stale={draft.publicationBase !== index?.current}
+                      conflicts={notebook.conflicts}
+                      onClose={() => setReviewing(false)}
+                      onPublish={publishDraft}
+                      onDiscard={() => {
+                        notebook.discard();
+                        setReviewing(false);
+                      }}
+                      onReconcile={notebook.reconcile}
+                      onResolve={notebook.resolve}
+                    />
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="bench-body">
+                <h2>Create your first harness</h2>
+                <button className="primary" onClick={() => start('create')}>
+                  Create a harness
+                </button>{' '}
+                <button onClick={() => start('import')}>Import release</button>
+              </div>
+            ))}
+          {index &&
+            location.scope === 'repository' &&
+            (row ? (
+              <LocalProject
+                key={row.id + ':' + skillChanges}
+                row={row}
+                client={client}
+                index={index}
+                drafts={repoDrafts.get(row.id)}
+                onDraft={editRepository}
+                onBusy={setBusy}
+                onPrimary={openPrimary}
+                onRegister={(path) => setDialog({ type: 'register', path })}
+                onSkill={skillAction}
+                initialPath={location.file}
+                onSelectFile={selectFile}
+                onNotice={setNotice}
+              />
+            ) : (
+              <div className="bench-body">Repository unavailable. Choose another scope.</div>
+            ))}
+          {index && location.scope === 'history' && (
+            <section className="bench-body">
+              <h2>Version history</h2>
+              {index.releases.length ? (
+                <ul className="records">
+                  {index.releases.map((r) => (
+                    <li key={r.digest}>
+                      <Package size={18} />
+                      <div className="record-title">
+                        <strong>{r.name}</strong>
+                        <details>
+                          <summary>Release details</summary>
+                          <span>{r.source}</span>
+                          <code>{r.digest}</code>
+                        </details>
+                      </div>
+                      <span className="version">{r.version}</span>
+                      <span className="list-date">{prettyDate(r.created_at)}</span>
+                      <button onClick={() => go('edition', { digest: r.digest })}>View files</button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No releases yet.</p>
+              )}
+            </section>
+          )}
+          {index && location.scope === 'installations' && (
+            <section className="bench-body">
+              <Repositories
+                index={index}
+                current={index.releases.find((r) => r.digest === index.current)}
+                onLibrary={openPrimary}
+                onAction={repositoryAction}
+                busy={isBusy}
+              />
+            </section>
+          )}
+        </main>
+        {dialog?.type === 'choice' && (
+          <ReleaseChoice
+            index={index}
+            primary={primaryRelease}
+            busy={busy}
+            onSelect={selectPrimary}
+            onClose={() => setDialog(null)}
+          />
+        )}
+        {dialog?.type === 'import' && (
+          <ImportForm
+            busy={busy}
+            forPrimary={dialog.forPrimary}
+            onClose={() => setDialog(null)}
+            onSubmit={publish}
+          />
+        )}
+        {dialog?.type === 'create' && (
+          <ReleaseEditor
+            busy={busy}
+            forPrimary={dialog.forPrimary}
+            onClose={() => setDialog(null)}
+            onPublish={create}
+          />
+        )}
+        {dialog?.type === 'install' && (
+          <RepositoryDialog
+            action="install"
+            release={dialog.release}
+            digest={dialog.digest}
+            busy={busy}
+            onAction={repositoryAction}
+            onClose={() => setDialog(null)}
+          />
+        )}
+        {dialog?.type === 'remove-skill' && (
+          <RemoveSkill
+            client={client}
+            skill={dialog.skill}
+            copies={dialog.copies}
+            onClose={() => setDialog(null)}
+            onRemoved={skillRemoved}
+          />
+        )}
+        {['add', 'register'].includes(dialog?.type) && (
+          <RegisterRepository
+            path={dialog.path || ''}
+            client={client}
+            onClose={() => setDialog(null)}
+            onRegistered={registered}
+          />
+        )}
+      </div>
+    </HeaderSlot.Provider>
   );
 }

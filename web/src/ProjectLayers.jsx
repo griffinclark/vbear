@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Plus, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { FileDiff } from './NotebookReview';
 import { RepositoryWorkbench } from './RepositoryWorkbench';
-import { FileSelector, NewFile, WorkbenchFiles } from './WorkbenchFiles';
+import { NewFile, showReader, WorkbenchFiles } from './WorkbenchFiles';
+import { FileTools, foundFiles, PadBoard, Pads, usePadFilters } from './Pads';
 import { originHost, SkillOrigin, useInstalledSkills } from './SkillOrigin';
 import { Switch } from './ui';
+import { useTopics } from './useTopics';
+import { bestMatch, matchPad, newFileName, padList } from './lib/pads';
 import {
   fileKey,
   isShared,
@@ -23,7 +26,6 @@ import { validateWorkbenchFile } from './lib/workbenchFiles';
 import './project-layers.css';
 
 const noDrafts = new Map();
-const flatLimit = 14;
 const emptyCheckout = { id: 'checkout', title: 'Files in this checkout', on: true, files: [] };
 const isLayered = (view) => Boolean(view?.repository && view.layers.length);
 
@@ -117,6 +119,8 @@ export function LocalProject(props) {
   );
 }
 
+const unread = { topics: new Map(), textOf: () => undefined };
+
 function firstFile(layers) {
   for (const layer of layers) {
     if (!layer.on || !layer.files.length) continue;
@@ -135,49 +139,10 @@ function startingFile(layers, key) {
   return layer ? { layer: layer.id, path: wanted.path } : firstFile(layers);
 }
 
-function LayerFiles({ layer, entries, changes, selected, searching, onSelect }) {
-  const [groups, setGroups] = useState(() => new Set(['Instructions']));
-  const [packages, setPackages] = useState(() => new Set());
-  const toggle = (set) => (key) =>
-    set((old) => {
-      const next = new Set(old);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-  const current = entries.find((file) => file.path === selected);
-  useEffect(() => {
-    if (!current) return;
-    const owner = entries.find(
-      (file) => file.kind === 'skill' && file !== current && current.path.startsWith(file.path.slice(0, -'SKILL.md'.length)),
-    );
-    setGroups((old) => new Set(old).add(owner ? 'Skills' : current.group));
-    if (owner) setPackages((old) => new Set(old).add(owner.path.slice(0, -'/SKILL.md'.length)));
-  }, [current?.path]);
-  // Search results are never behind a heading.
-  const shown = searching
-    ? new Set(entries.filter((file) => file.kind === 'skill').map((file) => file.path.slice(0, -'/SKILL.md'.length)))
-    : packages;
-  return (
-    <div className="layer-files" role="group" aria-label={layer.title + ' files'}>
-      <FileSelector
-        flat={searching || entries.length <= flatLimit}
-        entries={entries}
-        selected={selected}
-        changes={changes}
-        query=""
-        openGroups={groups}
-        toggleGroup={toggle(setGroups)}
-        openPackages={shown}
-        togglePackage={toggle(setPackages)}
-        onSelect={onSelect}
-      />
-    </div>
-  );
-}
-
 function ProjectLayers({
   client,
   row,
+  index,
   initialView,
   onUnlayered,
   drafts,
@@ -188,6 +153,7 @@ function ProjectLayers({
   onSkill,
   initialPath,
   onSelectFile,
+  onNotice,
 }) {
   const id = row.id;
   const [view, setView] = useState(initialView);
@@ -204,9 +170,10 @@ function ProjectLayers({
   const [open, setOpen] = useState(
     () => new Set([...layers.filter((layer) => layer.on).map((layer) => layer.id), selected.layer]),
   );
-  const [query, setQuery] = useState('');
+  const filters = usePadFilters();
+  // A phone has room for the pads or for one file.
+  const [showing, setShowing] = useState(Boolean(parseKey(initialPath || '').path));
   const [switching, setSwitching] = useState('');
-  const [said, setSaid] = useState('');
   const [clash, setClash] = useState('');
   const [failure, setFailure] = useState(null);
   const [creating, setCreating] = useState('');
@@ -247,11 +214,7 @@ function ProjectLayers({
     };
   }, [reload]);
   const focusReader = () =>
-    requestAnimationFrame(() => {
-      const reader = page.current?.querySelector('.wb-reader');
-      reader?.focus({ preventScroll: true });
-      reader?.scrollIntoView?.({ block: window.innerWidth <= 720 ? 'start' : 'nearest' });
-    });
+    requestAnimationFrame(() => showReader(page.current?.querySelector('.wb-reader')));
   useEffect(() => {
     // The save dialog and the button that opened it are both gone.
     if (returning.current) focusReader();
@@ -275,16 +238,31 @@ function ProjectLayers({
             ...layer.files,
             ...[...changes.keys()]
               .filter((path) => !layer.files.some((file) => file.path === path))
-              .map((path) => ({ path, source: layer.id, content: changes.get(path) })),
+              .map((path) => ({ path, source: layer.id, content: changes.get(path), sortTitle: newFileName(path) })),
           ];
           const entries = files
             .filter((file) => !isSkillSource(file.path))
             .map((file) => ({ ...layerFileInfo(file), origin: originHost(installed, placeOf(layer.id), file.path) }));
-          return [layer.id, { changes, entries }];
+          return [layer.id, { changes, entries, pads: padList(entries) }];
         }),
       ),
     [layers, drafts, installed, placeOf],
   );
+  const searching = Boolean(filters.topic || filters.query.trim());
+  // Files of a closed layer are only read when a search or topic has to find them.
+  const groups = useMemo(
+    () =>
+      layers
+        .filter((layer) => layer.id === 'release' || searching || open.has(layer.id))
+        .map((layer) => ({ id: layer.id, own: layer.id !== 'release', files: layer.files })),
+    [layers, open, searching],
+  );
+  const known = useTopics({
+    client,
+    digest: view.mode === 'personal' ? index.primary : row.digest,
+    groups,
+    read: (file) => client.readLayerFile(id, file.group, file.path),
+  });
   const lost = [...drafts].filter(([, item]) => !layers.some((layer) => layer.id === item.layer));
   const current = layers.find((layer) => layer.id === selected.layer);
   const release = useMemo(() => ({ id: current.id, files: current.files }), [current]);
@@ -305,7 +283,8 @@ function ProjectLayers({
   function select(layer, path) {
     setSelected({ layer, path });
     setOpen((old) => new Set(old).add(layer));
-    setQuery('');
+    setShowing(true);
+    onNotice('');
     onSelectFile(fileKey(layer, path));
     focusReader();
   }
@@ -318,13 +297,13 @@ function ProjectLayers({
     if (switching) return;
     setSwitching(layer.id);
     setClash('');
-    setSaid('');
+    onNotice('');
     setFailure(null);
     onBusy(true);
     const name = (target) => (target === 'project' ? target : target.replace('shared/', ''));
     try {
       await update(() => client.switchLayers(id, view.repository, on.map(name), off.map(name)), true);
-      setSaid(message);
+      onNotice(message);
     } catch (cause) {
       setFailure({ layer: layer.id, message: layer.title + ' was not changed. ' + cause.message });
       reload().catch(() => {});
@@ -334,7 +313,7 @@ function ProjectLayers({
     }
   }
   function flip(layer, on) {
-    setSaid('');
+    onNotice('');
     setFailure(null);
     if (on && layer.clashes?.length) return setClash(layer.id);
     return change(layer, on ? [layer.id] : [], on ? [] : [layer.id], (on ? 'On' : 'Off') + ' in ' + project + ' for new chats.');
@@ -391,15 +370,46 @@ function ProjectLayers({
     return names.length > 3 ? 'On in ' + names.length + ' projects' : 'On in ' + listNames(names);
   };
   const file = current.files.find((item) => item.path === selected.path);
-  const term = query.trim().toLowerCase();
-  const matches = (text) => text?.toLowerCase().includes(term);
+  const term = filters.query.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!filters.active) return null;
+    const has = (text) => text?.toLowerCase().includes(term);
+    return new Map(
+      layers.map((layer) => {
+        // The name of a subharness stands for all of its files.
+        const named = Boolean(term) && (has(layer.title) || has(layer.description));
+        const wanted = named ? { ...filters, query: '' } : filters;
+        const { topics, textOf } = known.get(layer.id) || unread;
+        const found = contents
+          .get(layer.id)
+          .pads.map((pad) => [pad, matchPad(pad, wanted, topics, (item) => item.content ?? textOf(item))]);
+        return [layer.id, { named, pads: new Map(found.filter(([, match]) => match)) }];
+      }),
+    );
+  }, [layers, contents, known, filters.query, filters.topic, filters.type]);
+  const count = matches ? [...matches.values()].reduce((sum, layer) => sum + layer.pads.size, 0) : 0;
+  const named = matches ? [...matches.values()].some((layer) => layer.named) : false;
+  // Enter opens the best match, from the highest layer that has it.
+  let best;
+  if (term)
+    for (const layer of layers) {
+      const { pads } = matches.get(layer.id);
+      const pad = bestMatch(contents.get(layer.id).pads, pads);
+      if (pad && (!best || pads.get(pad).score > best.score)) best = { ...pads.get(pad), pad, layer: layer.id };
+    }
+  function openFirst() {
+    if (best) select(best.layer, (best.part || best.pad.file).path);
+  }
 
   function renderLayer(layer) {
-    const { entries, changes } = contents.get(layer.id);
-    const named = term && (matches(layer.title) || matches(layer.description));
-    const found = term && !named ? entries.filter((item) => matches(item.path) || matches(item.title)) : entries;
-    if (term && !named && !found.length) return null;
-    const expanded = term ? !named || open.has(layer.id) : open.has(layer.id);
+    const { entries, changes, pads } = contents.get(layer.id);
+    const found = matches?.get(layer.id).pads;
+    const expanded = open.has(layer.id) || Boolean(found?.size && !matches.get(layer.id).named);
+    // Without a filter, a lit pad is a file that agents here get.
+    const stateOf = (pad) =>
+      found
+        ? { lit: found.has(pad), skip: !found.has(pad), best: pad === best?.pad, part: found.get(pad)?.part }
+        : { lit: layer.on && !pad.file.replaced_by };
     const empty = layer.id === 'project' && !layer.files.length;
     const switchable = isShared(layer) || (layer.id === 'project' && !empty);
     return (
@@ -418,9 +428,9 @@ function ProjectLayers({
               })
             }
           >
-            {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <span>{layer.title}</span>
-            {!expanded && changes.size > 0 && <span className="wb-dot" aria-label="Unsaved edit" />}
+            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            <span className="name">{layer.title}</span>
+            {!expanded && changes.size > 0 && <small>Edited</small>}
           </button>
           {layer.suggested && <span className="layer-suggested">Suggested</span>}
           {switchable ? (
@@ -443,7 +453,9 @@ function ProjectLayers({
               </span>
             ))}
             <button type="button" onClick={() => swap(layer)}>
-              Use {layer.title} instead
+              <span>
+                Use <span className="name">{layer.title}</span> instead
+              </span>
             </button>
           </div>
         )}
@@ -453,15 +465,18 @@ function ProjectLayers({
           </p>
         )}
         {layer.problem && <p className="wb-error">{layer.problem}</p>}
-        {expanded && found.length > 0 && (
-          <LayerFiles
-            layer={layer}
-            entries={found}
-            changes={changes}
-            selected={layer.id === current.id ? selected.path : ''}
-            searching={Boolean(term && !named)}
-            onSelect={(path) => select(layer.id, path)}
-          />
+        {expanded && pads.length > 0 && (
+          <div role="group" aria-label={layer.title + ' files'}>
+            <Pads
+              pads={pads}
+              about={known.get(layer.id)?.topics}
+              stateOf={stateOf}
+              isChanged={(path) => changes.has(path)}
+              isNew={(path) => !layer.files.some((item) => item.path === path)}
+              selected={layer.id === current.id ? selected.path : ''}
+              onSelect={(path) => select(layer.id, path)}
+            />
+          </div>
         )}
         {expanded && empty && !entries.length && (
           <button type="button" className="wb-add layer-first" onClick={() => setCreating('project')}>
@@ -472,7 +487,6 @@ function ProjectLayers({
       </li>
     );
   }
-  const rows = layers.map(renderLayer).filter(Boolean);
   const places = layers
     .filter((layer) => layer.id === 'project' || isShared(layer))
     .map((layer) => layerPlace(layer, contents.get(layer.id).entries));
@@ -499,40 +513,31 @@ function ProjectLayers({
           ))}
         </div>
       )}
-      <div className="wb-files wb-layered" ref={page}>
-        <aside className="wb-sidebar" aria-label="Harness contents">
-          <div className="wb-sidehead">
-            <h2>What agents follow here</h2>
-            <button
-              type="button"
-              aria-label="New file"
-              title="New file"
-              onClick={create}
-            >
-              <Plus size={16} />
-            </button>
-          </div>
-          <label className="wb-find">
-            <Search size={15} />
-            <input
-              ref={finder}
-              aria-label="Find a file or subharness"
-              placeholder="Find a file or subharness"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          {rows.length ? (
-            <>
-              <p className="layer-caption">Top wins when rules differ</p>
-              <ol className="layers wb-groups">{rows}</ol>
-            </>
-          ) : (
-            <p className="layer-caption">No matching files or subharnesses.</p>
-          )}
-          <p className="layer-said" role="status">
-            {said}
-          </p>
+      <div className={'wb-files wb-layered' + (showing ? ' wb-files-open' : '')} ref={page}>
+        <FileTools
+          label="Find a file or subharness"
+          filters={filters}
+          finder={finder}
+          onFirst={openFirst}
+          onNew={create}
+          reading={showing}
+        />
+        <aside className="wb-side" aria-label="Harness contents">
+          <button type="button" className="wb-skip" onClick={focusReader}>
+            Skip to the open file
+          </button>
+          <PadBoard
+            filters={filters}
+            types={new Set(layers.flatMap((layer) => contents.get(layer.id).pads.map((pad) => pad.file.group)))}
+            current={fileKey(current.id, selected.path)}
+            status={foundFiles(count, matches && !count && !named, known.reading)}
+          >
+            <div className="layer-caption">
+              <h2>What agents follow here</h2>
+              <p>Top wins when rules differ</p>
+            </div>
+            <ol className="layers">{layers.map(renderLayer)}</ol>
+          </PadBoard>
         </aside>
         <WorkbenchFiles
           key={current.id + ':' + epoch}
@@ -558,8 +563,12 @@ function ProjectLayers({
             />
           )}
           onFind={() => {
-            finder.current?.scrollIntoView?.({ block: 'center' });
-            finder.current?.focus();
+            setShowing(false);
+            requestAnimationFrame(() => finder.current?.focus());
+          }}
+          onBack={() => {
+            setShowing(false);
+            requestAnimationFrame(() => page.current?.querySelector('.pad[aria-current]')?.focus());
           }}
           onChange={(path, text, original) => edit(current.id, path, text, original)}
           readOnlyNote={
@@ -576,7 +585,7 @@ function ProjectLayers({
           }
           actions={
             draft && (
-              <button type="button" className="primary" onClick={() => setReview(key)}>
+              <button type="button" className="wb-key wb-go" onClick={() => setReview(key)}>
                 Review and save
               </button>
             )
@@ -618,14 +627,14 @@ function ProjectLayers({
             setReview(null);
             returning.current = true;
             setEpoch((n) => n + 1);
-            setSaid(message);
+            onNotice(message);
             if (!message && !view.layers.some((item) => item.id === layer && item.files.some((f) => f.path === path)))
               setSelected(firstFile(view.layers));
           }}
         />
       )}
       {stray && drafts.get(stray) && (
-        <Dialog title={'Your edit to ' + drafts.get(stray).path} onClose={() => setStray(null)}>
+        <Dialog title={<>Your edit to <span className="name">{drafts.get(stray).path}</span></>} onClose={() => setStray(null)}>
           <p>Copy anything you want to keep into another file.</p>
           <pre className="skill-source">{drafts.get(stray).content}</pre>
           <div className="form-actions">
@@ -683,15 +692,14 @@ function SaveLayerFile({
   // A checkout can move to another project, for example when its fork is found.
   const moved = layer.id === 'project' && draft.repository !== view.repository;
   const [wrote, now] = projectNames([draft.repository || '', view.repository]);
-  const target = !shared
+  const place = !shared
     ? layer.id === 'project'
-      ? 'Save to ' + project
-      : 'Save in this checkout'
+      ? project
+      : ''
     : names.length > 1
-      ? 'Save for ' + names.length + ' projects'
-      : names.length
-        ? 'Save for ' + names[0]
-        : 'Save';
+      ? names.length + ' projects'
+      : names[0] || '';
+  const verb = shared ? (place ? 'Save for ' : 'Save') : place ? 'Save to ' : 'Save in this checkout';
   const close = () => !locked.current && onClose();
   async function save() {
     if (issue || waiting || moved || added.length || locked.current) return;
@@ -739,7 +747,7 @@ function SaveLayerFile({
     }
   }
   return (
-    <Dialog title={'Review ' + draft.path} onClose={close}>
+    <Dialog title={<>Review <span className="name">{draft.path}</span></>} onClose={close}>
       <p>
         {layer.id === 'project' && !moved && (
           <>
@@ -770,7 +778,9 @@ function SaveLayerFile({
             This checkout now belongs to {now}. You wrote this for {wrote}.
           </span>
           <button type="button" onClick={() => onRebase({ ...draft, repository: view.repository })}>
-            Use it for {now}
+            <span>
+              Use it for <span className="name">{now}</span>
+            </span>
           </button>
         </div>
       )}
@@ -782,7 +792,9 @@ function SaveLayerFile({
             {reached.length === 1 ? 'it' : reached.length === 2 ? 'both' : 'all of them'}.
           </span>
           <button type="button" onClick={() => setAgreed(reached)}>
-            Include {listNames(namesOf(added))}
+            <span>
+              Include <span className="name">{listNames(namesOf(added))}</span>
+            </span>
           </button>
         </div>
       )}
@@ -820,8 +832,8 @@ function SaveLayerFile({
         <button disabled={working} onClick={close}>
           Back
         </button>
-        <button className="primary" disabled={working || waiting || Boolean(issue || conflict || moved || added.length)} onClick={save}>
-          {working ? 'Saving…' : target}
+        <button className="go" disabled={working || waiting || Boolean(issue || conflict || moved || added.length)} onClick={save}>
+          {working ? 'Saving…' : <span>{verb}{place && <span className="name">{place}</span>}</span>}
         </button>
       </div>
     </Dialog>

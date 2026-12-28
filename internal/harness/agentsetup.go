@@ -17,7 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const agentPluginVersion = "2.1.0"
+const agentPluginVersion = "2.2.0"
 
 // Claude Code lists only skills a plugin ships as files, so each primary
 // skill gets an entry point. The body defers to read_skill, which applies
@@ -90,13 +90,19 @@ func (l Library) AgentSetup(binary string) ([]string, error) {
 		manifest["version"] = version
 		return write(rel, manifest)
 	}
-	hook := func(matcher string, extra map[string]any) map[string]any {
-		h := map[string]any{"type": "command", "command": shellQuote(binary) + " harness hook", "timeout": 10}
-		for k, v := range extra {
-			h[k] = v
-		}
-		return map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"matcher": matcher, "hooks": []any{h}}}}}
+	hook := func(args string) map[string]any {
+		return map[string]any{"type": "command", "command": shellQuote(binary) + " harness hook" + args, "timeout": 10}
 	}
+	sessionStart := func(matcher string, hooks ...any) map[string]any {
+		return map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"matcher": matcher, "hooks": hooks}}}}
+	}
+	claudeHooks := []any{}
+	for part := 1; part <= hookParts; part++ {
+		claudeHooks = append(claudeHooks, hook(fmt.Sprintf(" --part %d", part)))
+	}
+	codexHook := hook("")
+	codexHook["statusMessage"] = "Checking the local vbear harness"
+	codexHook["additionalContextLimit"] = codexHookLimit
 	steps := []func() error{
 		func() error {
 			return write("claude/.claude-plugin/marketplace.json", map[string]any{"name": "vbear-local", "owner": map[string]any{"name": "vbear"},
@@ -106,7 +112,9 @@ func (l Library) AgentSetup(binary string) ([]string, error) {
 			return write("claude/plugins/vbear/.mcp.json", map[string]any{"mcpServers": map[string]any{"harness": map[string]any{
 				"type": "stdio", "command": binary, "args": []string{"harness", "mcp"}}}})
 		},
-		func() error { return write("claude/plugins/vbear/hooks/hooks.json", hook("startup|clear", nil)) },
+		func() error {
+			return write("claude/plugins/vbear/hooks/hooks.json", sessionStart("startup|clear", claudeHooks...))
+		},
 		func() error { return write("claude/plugins/vbear/skills/harness/SKILL.md", agentSkill) },
 		func() error {
 			for _, name := range sortedNames(stubs) {
@@ -125,7 +133,7 @@ func (l Library) AgentSetup(binary string) ([]string, error) {
 				"command": binary, "args": []string{"harness", "mcp"}, "startup_timeout_sec": 10, "tool_timeout_sec": 20}}})
 		},
 		func() error {
-			return write("codex/plugins/vbear/hooks/hooks.json", hook("startup", map[string]any{"statusMessage": "Checking the local vbear harness"}))
+			return write("codex/plugins/vbear/hooks/hooks.json", sessionStart("startup", codexHook))
 		},
 		func() error { return write("codex/plugins/vbear/skills/harness/SKILL.md", agentSkill) },
 		func() error {

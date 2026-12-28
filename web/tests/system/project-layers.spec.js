@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scope, source } from '../readability/workbench';
+import { contents, scope, source } from '../readability/workbench';
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const skill = (name, body) => `---\nname: ${name}\ndescription: ${body}\n---\n# ${body}\n`;
@@ -92,14 +92,14 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
     await scope(page, 'atlas');
     const side = page.getByRole('complementary', { name: 'Harness contents' });
     const reader = page.getByRole('region', { name: 'File editor' });
+    const said = page.locator('.wb-said');
     const toggle = (name) => side.getByRole('switch', { name });
     await expect(side.getByRole('listitem').locator('.layer-name')).toHaveText(['atlas rules', 'Open source best practices', 'Python services', 'Primary harness']);
     await expect(toggle('Open source best practices')).toHaveAttribute('aria-checked', 'false');
     await expect(toggle('Python services')).toHaveAttribute('aria-checked', 'true');
     await expect(side.getByText('Suggested')).toBeVisible();
     await expect(reader).toContainText('Push to your fork.');
-    await side.getByRole('button', { name: /Skills 1 replaced/ }).click();
-    await expect(side.getByText('Replaced by atlas rules')).toBeVisible();
+    await expect(side.getByRole('button', { name: 'commit-and-push Replaced by atlas rules' })).toBeVisible();
     await page.screenshot({ path: join(shots, 'layers-desktop.png') });
 
     await test.step('a clash is explained and swapped in one step', async () => {
@@ -108,7 +108,7 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
       expect(switches()).toEqual({ 'open-source': false, python: true, project: true });
       await page.screenshot({ path: join(shots, 'layers-clash.png') });
       await side.getByRole('button', { name: 'Use Open source best practices instead' }).click();
-      await expect(side.getByRole('status')).toHaveText('Open source best practices replaced Python services in atlas for new chats.');
+      await expect(said).toHaveText('Open source best practices replaced Python services in atlas for new chats.');
       await expect(toggle('Open source best practices')).toBeFocused();
       expect(switches()).toEqual({ 'open-source': true, python: false, project: true });
       expect(agentContext()).toContain('Open source best practices');
@@ -117,12 +117,12 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
 
     await test.step('switching the project’s own rules off brings the primary skill back', async () => {
       await toggle('atlas rules').press('Space');
-      await expect(side.getByRole('status')).toHaveText('Off in atlas for new chats.');
+      await expect(said).toHaveText('Off in atlas for new chats.');
       await expect(side.getByText('Replaced by atlas rules')).toHaveCount(0);
       await expect(reader).toContainText('Off in atlas, so agents here do not get this file.');
       expect(switches().project).toBe(false);
       await toggle('atlas rules').press('Space');
-      await expect(side.getByRole('status')).toHaveText('On in atlas for new chats.');
+      await expect(said).toHaveText('On in atlas for new chats.');
     });
 
     await test.step('a change made in a chat shows when the page is used again', async () => {
@@ -150,7 +150,7 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
       await expect(dialog).toContainText('Pin packages by hash.');
       await dialog.getByRole('button', { name: 'Compare my edit with this version' }).click();
       await dialog.getByRole('button', { name: 'Save for 2 projects' }).click();
-      await expect(side.getByRole('status')).toHaveText('Saved rules.md. New chats use it.');
+      await expect(said).toHaveText('Saved rules.md. New chats use it.');
       await expect(reader).toContainText('Pin packages in the lock file.');
       await expect(reader).toBeFocused();
       expect(vbear('subharness', 'show', 'python')).toContain('birch');
@@ -193,17 +193,17 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
     });
 
     await test.step('a new project skill replaces the primary one', async () => {
-      await side.getByRole('button', { name: 'New file' }).click();
+      await page.getByRole('banner').getByRole('button', { name: 'New file' }).click();
       const dialog = page.getByRole('dialog', { name: 'New harness file' });
       await dialog.getByLabel('Add to').selectOption({ label: 'atlas rules' });
       await dialog.getByLabel('Type').selectOption('skill');
       await dialog.getByLabel('Name', { exact: true }).fill('Task 3');
-      await dialog.getByLabel('Description').fill('Do task 3 the Atlas way.');
+      await dialog.getByLabel('When to use').fill('Do task 3 the Atlas way.');
       await dialog.getByRole('button', { name: 'Create file' }).click();
       await page.getByRole('button', { name: 'Review and save' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Save to atlas' }).click();
-      await expect(side.getByRole('status')).toContainText('Saved skills/task-3/SKILL.md.');
-      await expect(side.getByRole('button', { name: /Skills 2 replaced/ })).toBeVisible();
+      await expect(said).toContainText('Saved skills/task-3/SKILL.md.');
+      await expect(side.getByRole('button', { name: 'task-3 Replaced by atlas rules' })).toBeVisible();
       await page.reload();
       await expect(reader.getByText('Skill · Only atlas')).toBeVisible();
     });
@@ -214,21 +214,21 @@ test('switch, swap and edit what one project’s agents follow', async ({ page }
       await page.getByLabel('Find a file or subharness').fill('task-1');
       await expect(side.getByText('task-12')).toBeVisible();
       await page.getByLabel('Find a file or subharness').fill('nothing here');
-      await expect(side.getByText('No matching files or subharnesses.')).toBeVisible();
+      await expect(side.getByText('No files match')).toBeVisible();
       await page.getByLabel('Find a file or subharness').fill('');
       await toggle('Open source best practices').click();
-      for (const [name, width, height] of [['desktop', 1440, 960], ['mobile', 390, 844]]) {
+      for (const [name, width, height] of [['desktop', 1440, 960], ['mobile-file', 390, 844], ['mobile', 390, 844]]) {
         await page.setViewportSize({ width, height });
+        if (name === 'mobile') await contents(page);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
         expect(found.violations.map((item) => item.id + ' ' + item.nodes[0].html)).toEqual([]);
-        await page.screenshot({ path: join(shots, `layers-final-${name}.png`), fullPage: name === 'mobile' });
+        await page.screenshot({ path: join(shots, `layers-final-${name}.png`) });
       }
       // On a phone, the result of a switch stays in view above a long list.
-      await side.getByRole('button', { name: /^Skills/ }).last().click();
       await toggle('atlas rules').click();
-      await expect(side.getByRole('status')).toHaveText('Off in atlas for new chats.');
-      await expect(side.getByRole('status')).toBeInViewport({ ratio: 1 });
+      await expect(said).toHaveText('Off in atlas for new chats.');
+      await expect(said).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: join(shots, 'layers-mobile-switched.png') });
     });
     expect(problems).toEqual([]);

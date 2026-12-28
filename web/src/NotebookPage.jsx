@@ -99,11 +99,11 @@ function InlineInput({ session, update, close, returnFocus }) {
 }
 
 function PageBlock({ node, notebookRoot, pageTitle, children, ...props }) {
-  const { editable, session, open, inputProps } = useContext(Page);
+  const { editable, session, open, inputProps, lead } = useContext(Page);
   const tag = node.tagName;
   const Element = pageTitle ? 'h2' : tag === 'h1' || tag === 'h2' ? 'h3' : tag;
   const content = <Element {...props} className={pageTitle ? 'doc-title' : undefined}>{children}</Element>;
-  if (!editable || !notebookRoot) return content;
+  if (!editable || !notebookRoot) return pageTitle ? <>{content}{lead}</> : content;
 
   const position = node.position.start.offset;
   const label = labels[tag] || 'Heading';
@@ -125,7 +125,7 @@ function PageBlock({ node, notebookRoot, pageTitle, children, ...props }) {
     }
     open(position, heading ? first.start.offset : position, heading ? last.end.offset : node.position.end.offset, label, pointer);
   }
-  return <div className={'notebook-block block-' + tag + (pageTitle ? ' notebook-title-block' : '')} data-block-start={position}>
+  const block = <div className={'notebook-block block-' + tag + (pageTitle ? ' notebook-title-block' : '')} data-block-start={position}>
     {session?.position === position ? <InlineInput {...inputProps} /> : <>
       <button type="button" className="block-pencil" aria-label={'Edit ' + label.toLowerCase()} onClick={activate}>
         <Pencil size={14} aria-hidden="true" />
@@ -136,6 +136,7 @@ function PageBlock({ node, notebookRoot, pageTitle, children, ...props }) {
       }}>{content}</div>
     </>}
   </div>;
+  return pageTitle ? <>{block}{lead}</> : block;
 }
 
 function PageLink({ href, children }) {
@@ -151,8 +152,8 @@ const components = Object.fromEntries(blockTags.map((tag) => [tag, PageBlock]));
 components.a = PageLink;
 components.img = ({ alt }) => <span>{alt}</span>;
 components['notebook-title'] = function FileTitle() {
-  const { file } = useContext(Page);
-  return <h2 className="doc-title">{file.title}</h2>;
+  const { file, lead } = useContext(Page);
+  return <><h2 className="doc-title">{file.title}</h2>{lead}</>;
 };
 const plugins = [markTopLevel];
 const markdownPlugins = [remarkGfm];
@@ -166,7 +167,8 @@ function bodyOf(source) {
   return markdownText(source.replace(/^\uFEFF/, ''));
 }
 
-function NotebookDocument({ file, files, editable, onChange, onOpenFile }) {
+// `lead` is shown right under the title.
+function NotebookDocument({ file, files, editable, lead, onChange, onOpenFile }) {
   const [active, setActive] = useState(null);
   const article = useRef(null);
   const add = useRef(null);
@@ -208,7 +210,7 @@ function NotebookDocument({ file, files, editable, onChange, onOpenFile }) {
       (pencil ?? add.current)?.focus();
     });
   } };
-  return <Page.Provider value={{ file, files, editable, onOpenFile, session, open, inputProps }}>
+  return <Page.Provider value={{ file, files, editable, lead, onOpenFile, session, open, inputProps }}>
     <article className="prose notebook-prose" ref={article}>
       <Rendered body={body} />
       {editable && (session?.position === 'append' ? <InlineInput {...inputProps} /> :
@@ -217,11 +219,11 @@ function NotebookDocument({ file, files, editable, onChange, onOpenFile }) {
   </Page.Provider>;
 }
 
-export function NotebookPage({ file, files, editable, raw, onChange, onOpenFile }) {
+export function NotebookPage({ file, files, editable, raw, lead, onChange, onOpenFile }) {
   if (raw || !/\.md$/i.test(file.path)) {
     return <><h2 className="doc-title">{file.title}</h2>{editable ? <Suspense fallback={<p role="status">Opening source…</p>}>
       <Source key={file.path} file={file} onChange={onChange} />
     </Suspense> : <pre className="source">{file.content}</pre>}</>;
   }
-  return <NotebookDocument key={file.path} file={file} files={files} editable={editable} onChange={onChange} onOpenFile={onOpenFile} />;
+  return <NotebookDocument key={file.path} file={file} files={files} editable={editable} lead={lead} onChange={onChange} onOpenFile={onOpenFile} />;
 }

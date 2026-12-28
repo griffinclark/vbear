@@ -75,7 +75,7 @@ describe('workbench editing paths', () => {
     const onEdit = vi.fn();
     render(<Fixture initialPath={skill.path} onEdit={onEdit} />);
     edit('skill');
-    type('Description', 'Updated summary');
+    type('When to use', 'Updated summary');
     expect(onEdit).toHaveBeenLastCalledWith(
       skill.path,
       skill.content.replace('Old summary', 'Updated summary'),
@@ -94,7 +94,7 @@ describe('workbench editing paths', () => {
     const onEdit = vi.fn();
     render(<Fixture onEdit={onEdit} />);
     type('Find a file', 'Before.');
-    fireEvent.click(screen.getByRole('button', { name: /Check guides\/check.md/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     edit('checklist');
     type('Step 1', 'Earlier');
     fireEvent.click(screen.getByRole('button', { name: 'Add step' }));

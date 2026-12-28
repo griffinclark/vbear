@@ -64,8 +64,8 @@ test('read a linked guide, search contents, publish an edit and reopen its relea
   await page.getByRole('button', { name: 'Edit guide' }).click();
   await page.getByText('Record the observed result.', { exact: true }).click();
   await page.getByRole('textbox', { name: 'Paragraph' }).fill('Save the receipt.');
-  await page.getByRole('button', { name: /Review changes/ }).click();
-  await expect(page.getByRole('dialog')).toContainText('guides/verification.md');
+  await page.getByRole('button', { name: 'Review 1 edited file' }).click();
+  await expect(page.getByRole('region', { name: 'Review changes' })).toContainText('guides/verification.md');
   await page.getByRole('textbox', { name: 'New version' }).fill('1.1');
   await page.getByRole('button', { name: 'Publish new release' }).click();
   await expect(page.getByText('Version 1.1 published.', { exact: true })).toBeVisible();
@@ -86,7 +86,7 @@ test('import a release and manage a repository installation', async ({ page }) =
   await page.getByRole('button', { name: 'Import release' }).click();
   await page.getByLabel('Release file').setInputFiles({ name: 'harness.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) });
   await page.getByRole('dialog').getByRole('button', { name: 'Import release' }).click();
-  await expect(page.getByRole('region', { name: 'File editor' }).getByText('AGENTS.md', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Agent instructions' })).toBeVisible();
   await options(page, 'Installed releases');
   await page.getByRole('button', { name: 'Install in repository' }).click();
   await page.getByLabel('Repository path').fill('/tmp/test checkout');
@@ -113,10 +113,10 @@ test('review a concurrent edit, keep my change, and retain unrelated updates fro
   await source.press('ControlOrMeta+a');
   const updatedSkill = original.files[0].content + '\nMy unsaved edit\n';
   await page.keyboard.insertText(updatedSkill);
-  await page.getByRole('button', { name: /Review changes/ }).click();
+  await page.getByRole('button', { name: 'Review 1 edited file' }).click();
   await page.getByLabel('New version').fill('1.1');
   await page.getByRole('button', { name: 'Publish new release' }).click();
-  const review = page.getByRole('dialog');
+  const review = page.getByRole('region', { name: 'Review changes' });
   await expect(review.getByRole('button', { name: 'Check latest release' })).toBeVisible();
   await review.getByRole('button', { name: 'Check latest release' }).click();
   await expect(review.getByRole('button', { name: 'Publish new release' })).toBeDisabled();
@@ -134,7 +134,7 @@ test('review a concurrent edit, keep my change, and retain unrelated updates fro
 test('library, releases and repositories fit the viewport and pass accessibility checks', async ({ page }) => {
   await fixture(page);
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
-  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(41, 41, 43)');
   for (const name of ['Primary harness', 'Version history', 'Installed releases']) {
     if (name === 'Primary harness') await scope(page, name);
     else await options(page, name);

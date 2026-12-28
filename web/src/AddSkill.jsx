@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlignLeft, Check, Code2 } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { FileDiff } from './NotebookReview';
 import { NotebookPage } from './NotebookPage';
 import { listNames, projectNames } from './lib/layers';
@@ -17,7 +17,9 @@ import {
   updateOf,
   visibleParts,
 } from './lib/skills';
+import { topicsFor } from './lib/topics';
 import { fileInfo } from './lib/workbenchFiles';
+import { paint } from './Pads';
 import './workbench-files.css';
 import './project-layers.css';
 import './notebook-review.css';
@@ -77,7 +79,7 @@ function Upload({ name, busy, error, onFile }) {
           }}
         />
         <b>{busy ? 'Reading the file…' : 'Drop the file here'}</b>
-        <span className="skill-pick" aria-hidden="true">
+        <span className="wb-key skill-pick" aria-hidden="true">
           Choose a file
         </span>
       </label>
@@ -138,47 +140,47 @@ function SkillReader({ files, view, hidden, onOpen }) {
   );
   const header = file.inside === 'SKILL.md' && file.description;
   return (
-    <div className="wb-sheet">
-      <div className="wb-toolbar">
+    <>
+      <div className="wb-bar">
         <code>{file.path}</code>
         {markdown && (
           <div className="wb-modes" role="group" aria-label="File view">
             <button type="button" aria-pressed={!source} onClick={() => onOpen({ path: file.path })}>
-              <AlignLeft size={14} />
               Page
             </button>
             <button type="button" aria-pressed={source} onClick={() => onOpen({ path: file.path, source: true })}>
-              <Code2 size={14} />
               Source
             </button>
           </div>
         )}
       </div>
-      <div className="wb-kindline">
-        <span>
-          {header || (file.script ? 'Script' : 'Text file')}
-          {file.executable ? ' · Executable' : ''}
-        </span>
-        {!source && settings > 0 && (
-          <button type="button" className="skill-settings" onClick={() => onOpen({ path: file.path, source: true })}>
-            {settings} {settings === 1 ? 'line' : 'lines'} of settings
-          </button>
-        )}
+      <div className="wb-page" tabIndex={-1}>
+        <div className="skill-about">
+          <span>
+            {header || (file.script ? 'Script' : 'Text file')}
+            {file.executable ? ' · Executable' : ''}
+          </span>
+          {!source && settings > 0 && (
+            <button type="button" className="skill-settings" onClick={() => onOpen({ path: file.path, source: true })}>
+              {settings} {settings === 1 ? 'line' : 'lines'} of settings
+            </button>
+          )}
+        </div>
+        <div className="wb-body">
+          {source ? (
+            <PlainText text={file.content} marked={marked} line={view.line} />
+          ) : (
+            <NotebookPage file={file} files={files} editable={false} onOpenFile={(path) => onOpen({ path })} />
+          )}
+        </div>
       </div>
-      <div className="wb-body">
-        {source ? (
-          <PlainText text={file.content} marked={marked} line={view.line} />
-        ) : (
-          <NotebookPage file={file} files={files} editable={false} onOpenFile={(path) => onOpen({ path })} />
-        )}
-      </div>
-    </div>
+    </>
   );
 }
 
 function Changes({ update, skill }) {
   return (
-    <div className="wb-sheet skill-changes">
+    <div className="wb-page skill-changes" tabIndex={-1}>
       <h2>What changes</h2>
       {update.groups.map((group) => (
         <section key={group.key}>
@@ -434,17 +436,17 @@ function Added({ saved, updated, busy, error, command, onDone, onSee, onUndo }) 
       <div className="skill-end">
         <div className="skill-buttons">
           {!command && saved.open ? (
-            <button type="button" className="skill-go" disabled={busy} onClick={onSee}>
-              See it in the harness
+            <button type="button" className="wb-key skill-go" disabled={busy} onClick={onSee}>
+              <span>See it in the harness</span>
             </button>
           ) : (
-            <button type="button" className="skill-go" disabled={busy} onClick={onDone}>
-              Done
+            <button type="button" className="wb-key skill-go" disabled={busy} onClick={onDone}>
+              <span>Done</span>
             </button>
           )}
           {saved.undo && (
-            <button type="button" disabled={busy} onClick={onUndo}>
-              Undo
+            <button type="button" className="wb-key" disabled={busy} onClick={onUndo}>
+              <span>Undo</span>
             </button>
           )}
         </div>
@@ -486,6 +488,7 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
       })),
     [skill, folder],
   );
+  const topics = useMemo(() => topicsFor(files), [files]);
   const main = files.find((file) => file.inside === 'SKILL.md') || files[0];
   const comparing = updating && update.groups.length > 0;
   const open = files.some((file) => file.path === view.path) ? view : comparing ? null : { path: main?.path };
@@ -594,9 +597,9 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
   const cautions = <Cautions skill={skill} hidden={hidden} folder={folder} onOpen={show} />;
   const intro = <p className="skill-from">{skillIntro(skill)}</p>;
   return (
-    <div className="wb-files skill-page" ref={page}>
-      <aside className="wb-sidebar" aria-label="Files in this skill">
-        <div className="wb-sidehead">
+    <div className="wb-files wb-files-open skill-page" ref={page}>
+      <aside className="skill-files" aria-label="Files in this skill">
+        <div className="skill-filehead">
           <h2>{moving ? 'What it has' : updating ? 'The new file' : 'What you are adding'}</h2>
           <button
             type="button"
@@ -610,27 +613,36 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
             {saved ? 'See the result' : updating ? 'Go to the decision' : 'Choose where it goes'}
           </button>
         </div>
-        <div className="wb-groups">
+        <ul className="pads">
           {comparing && (
-            <button type="button" className="wb-leaf" aria-current={open ? undefined : 'page'} onClick={() => show({ path: '' })}>
-              What changes
-            </button>
+            <li>
+              <button
+                type="button"
+                className="pad skill-compare"
+                aria-current={open ? undefined : 'page'}
+                onClick={() => show({ path: '' })}
+              >
+                <span className="pad-title">What changes</span>
+              </button>
+            </li>
           )}
           {files.map((file) => (
-            <button
-              type="button"
-              key={file.path}
-              className="wb-leaf"
-              title={file.path}
-              aria-current={open?.path === file.path ? 'page' : undefined}
-              onClick={() => show({ path: file.path })}
-            >
-              {file === main ? file.title : file.inside}
-            </button>
+            <li key={file.path}>
+              <button
+                type="button"
+                className="pad"
+                style={paint(file.path, topics.get(file.path))}
+                title={file.path}
+                aria-current={open?.path === file.path ? 'page' : undefined}
+                onClick={() => show({ path: file.path })}
+              >
+                <span className="pad-title">{file === main ? file.title : file.inside}</span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       </aside>
-      <section className="wb-reader" aria-label="Skill">
+      <section className="wb-screen wb-reader" aria-label="Skill">
         {open ? <SkillReader files={files} view={open} hidden={hidden} onOpen={show} /> : <Changes update={update} skill={skill} />}
       </section>
       <aside className="skill-side" aria-label="Your decision">
@@ -663,7 +675,7 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
                 {update.kind !== 'same' && (
                   <button
                     type="button"
-                    className="skill-go"
+                    className="wb-key wb-go skill-go"
                     disabled={busy}
                     onClick={() =>
                       save(
@@ -673,29 +685,31 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
                       )
                     }
                   >
-                    {busy
-                      ? 'Saving…'
-                      : update.kind === 'older'
-                        ? 'Go back to version ' + skill.version
-                        : update.kind === 'edited'
-                          ? 'Replace my edits'
-                          : update.kind === 'changed'
-                            ? 'Replace it'
-                            : update.edited.length
-                              ? 'Replace my edit and update'
-                              : 'Update'}
+                    <span>
+                      {busy
+                        ? 'Saving…'
+                        : update.kind === 'older'
+                          ? 'Go back to version ' + skill.version
+                          : update.kind === 'edited'
+                            ? 'Replace my edits'
+                            : update.kind === 'changed'
+                              ? 'Replace it'
+                              : update.edited.length
+                                ? 'Replace my edit and update'
+                                : 'Update'}
+                    </span>
                   </button>
                 )}
                 {update.edited.length > 0 && rest.length > 0 && (
-                  <button type="button" disabled={busy} onClick={() => save(rest, [], false)}>
-                    Update only {titles(rest)}
+                  <button type="button" className="wb-key" disabled={busy} onClick={() => save(rest, [], false)}>
+                    <span>Update only {titles(rest)}</span>
                   </button>
                 )}
-                <button type="button" className={update.kind === 'same' ? 'skill-go' : undefined} disabled={busy} onClick={() => onClose('cancel')}>
-                  {update.kind === 'same' ? 'Done' : 'Keep my version'}
+                <button type="button" className={'wb-key' + (update.kind === 'same' ? ' skill-go' : '')} disabled={busy} onClick={() => onClose('cancel')}>
+                  <span>{update.kind === 'same' ? 'Done' : 'Keep my version'}</span>
                 </button>
                 <button type="button" className="text-button" disabled={busy} onClick={() => setChoosing(true)}>
-                  Add it somewhere else
+                  <span>Add it somewhere else</span>
                 </button>
               </div>
             </div>
@@ -735,7 +749,7 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
                       type="button"
                       onClick={() => setChoice({ where: 'some', ticked: new Set(choice.ticked).add(plan.clash.other.place) })}
                     >
-                      Add it to {plan.clash.other.title} too
+                      <span>Add it to {plan.clash.other.title} too</span>
                     </button>
                   </div>
                 ) : (
@@ -743,11 +757,11 @@ export function AddSkill({ client, request, command, onSaved, onUndone, onSee, o
                 )}
               </div>
               <div className="skill-buttons">
-                <button className="skill-go" disabled={busy || !plan.ready}>
-                  {busy ? 'Saving…' : planButton(plan, moving)}
+                <button className="wb-key wb-go skill-go" disabled={busy || !plan.ready}>
+                  <span>{busy ? 'Saving…' : planButton(plan, moving)}</span>
                 </button>
-                <button type="button" disabled={busy} onClick={() => (update ? setChoosing(false) : onClose('cancel'))}>
-                  {update ? 'Back' : 'Cancel'}
+                <button type="button" className="wb-key" disabled={busy} onClick={() => (update ? setChoosing(false) : onClose('cancel'))}>
+                  <span>{update ? 'Back' : 'Cancel'}</span>
                 </button>
               </div>
             </div>

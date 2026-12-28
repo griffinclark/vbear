@@ -14,7 +14,7 @@ export default function NotebookSource({ file, onChange }) {
   useLayoutEffect(() => { notify.current = onChange; }, [onChange]);
   useLayoutEffect(() => {
     const extensions = [
-      EditorView.darkTheme.of(true), lineNumbers(), drawSelection(), history(), keymap.of([...defaultKeymap, ...historyKeymap]),
+      lineNumbers(), drawSelection(), history(), keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': 'File source', 'aria-multiline': 'true', spellcheck: 'false' }),
       EditorView.updateListener.of((update) => {

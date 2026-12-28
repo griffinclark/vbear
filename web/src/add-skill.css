@@ -1,57 +1,131 @@
+/* What you press is on the left: the files in the skill, then the decision.
+   The screen on the right shows the file, or what would change. */
 .skill-page {
-  grid-template-columns: clamp(206px, 17vw, 246px) minmax(0, 1fr) clamp(340px, 29vw, 424px);
+  grid-template-areas: 'files screen' 'side screen';
+  grid-template-rows: auto minmax(0, 1fr);
 }
-.skill-page .wb-sheet {
-  padding-inline: clamp(24px, 3.4vw, 52px);
+@media (min-width: 761px) and (min-height: 560px) {
+  .workbench:has(.skill-page) {
+    height: 100dvh;
+  }
 }
-.skill-page .wb-sidebar {
-  max-height: calc(100dvh - 60px);
+.skill-files {
+  grid-area: files;
+  min-width: 0;
 }
-.skill-page .wb-groups {
-  padding-top: 0;
+.skill-page .pads {
+  max-height: 32vh;
+  margin: -5px;
+  padding: 5px 5px 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #77787b transparent;
 }
-.wb-files .skill-jump {
+.skill-page > .wb-screen {
+  grid-area: screen;
+}
+.skill-filehead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.skill-filehead h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.skill-page .skill-jump {
   display: none;
 }
-.skill-page .wb-kindline > span {
-  max-width: 70ch;
-  line-height: 1.5;
+.pads .pad.skill-compare,
+.pads .pad.skill-compare:hover:enabled {
+  background: #dcdcd8;
 }
-.wb-files .skill-settings {
-  flex: none;
-}
-.skill-page h2:focus {
+.skill-page h2:focus,
+.skill-upload h2:focus {
   outline: 0;
 }
+
+.skill-compare .pad-title {
+  text-transform: lowercase;
+}
+
+/* On the screen */
+.skill-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin-bottom: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.skill-about > span {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workbench .skill-settings,
+.workbench .skill-origin button {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.workbench :is(.skill-settings, .skill-origin button):hover:enabled {
+  background: none;
+  text-decoration-thickness: 2px;
+}
+/* The comparison has no bar above it, so it gets the row that scrolls. */
+.wb-screen:has(> .skill-changes) {
+  grid-template-rows: minmax(0, 1fr);
+}
+.skill-page .skill-changes {
+  padding-top: 24px;
+}
 .skill-changes h2 {
-  margin: 0 0 6px;
-  font-size: 26px;
-  font-weight: 620;
-  letter-spacing: -0.04em;
+  margin: 0;
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.05em;
 }
 .skill-changes h3 {
   margin: 24px 0 9px;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
+}
+/* These name a subharness, which keeps its own case. */
+.workbench :is(.skill-changes h3, .skill-side h2) {
+  text-transform: none;
 }
 
 /* The decision */
 .skill-side {
-  position: sticky;
-  top: 0;
   display: flex;
+  grid-area: side;
   flex-direction: column;
-  max-height: calc(100dvh - 60px);
-  padding: 26px 26px 0;
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
-  background: var(--wb-pane);
-  border-left: 1px solid var(--wb-line);
+  scrollbar-width: thin;
+  scrollbar-color: #77787b transparent;
 }
 .skill-decision,
 .skill-added {
   display: flex;
   flex: 1;
   flex-direction: column;
+  width: 100%;
+  max-width: 620px;
 }
 .skill-decision > :nth-last-child(2),
 .skill-side .skill-added > :nth-last-child(2) {
@@ -59,63 +133,61 @@
 }
 .skill-side h2 {
   margin: 0;
-  font-size: 22px;
-  font-weight: 620;
-  line-height: 1.2;
-  letter-spacing: -0.04em;
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.05em;
   overflow-wrap: anywhere;
 }
 .skill-side p {
-  margin: 12px 0 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: #d1d2c9;
+  margin: 10px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
 }
 .skill-side p strong {
-  color: var(--wb-ink);
-  font-weight: 600;
+  font-weight: 650;
 }
 .skill-side .skill-from {
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--wb-muted);
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--dim);
 }
 .skill-side fieldset {
   min-width: 0;
-  margin: 26px 0 18px;
+  margin: 22px 0 16px;
   padding: 0;
   border: 0;
 }
 .skill-side legend {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   padding: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 500;
 }
 .skill-option {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   gap: 2px 11px;
-  padding: 10px 0;
-  font-size: 14px;
+  padding: 9px 0;
+  font-size: 15px;
   line-height: 1.4;
   cursor: pointer;
 }
 .skill-option input {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   margin: 1px 0 0;
-  accent-color: #f3f3ef;
+  accent-color: var(--ink);
 }
 .skill-option b {
-  font-weight: 550;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .skill-option small {
   grid-column: 2;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
-  color: var(--wb-muted);
+  color: var(--dim);
   overflow-wrap: anywhere;
 }
 .skill-option .warn {
@@ -125,26 +197,23 @@
   cursor: default;
 }
 .skill-option.off > b {
-  color: var(--wb-muted);
+  color: var(--dim);
 }
 .skill-places {
   margin: 0 0 4px 8px;
   padding-left: 20px;
-  border-left: 1px solid var(--wb-line);
-}
-.skill-places .skill-option {
-  padding: 8px 0;
+  border-left: 1px solid var(--studio-control-border);
 }
 .skill-places summary {
   padding: 8px 0;
-  font-size: 13.5px;
+  font-size: 14px;
   cursor: pointer;
 }
 .skill-cautions {
-  margin-top: 16px;
+  margin-top: 14px;
 }
 .skill-cautions p {
-  font-size: 13px;
+  font-size: 14px;
 }
 .skill-cautions ul {
   margin: 0;
@@ -154,70 +223,66 @@
 .skill-cautions li + li {
   margin-top: 4px;
 }
-.wb-files .skill-cautions li button {
+.workbench .skill-cautions li button {
   min-height: 24px;
   padding: 0 2px;
   border: 0;
   text-decoration: underline;
+  text-transform: none;
   text-underline-offset: 3px;
   overflow-wrap: anywhere;
 }
 .skill-end {
   position: sticky;
   bottom: 0;
-  margin: auto -26px 0;
-  padding: 14px 26px 20px;
-  background: var(--wb-pane);
-  border-top: 1px solid var(--wb-line);
+  margin-top: auto;
+  padding: 14px 0 5px;
+  background: var(--studio-paper);
+  border-top: 1px solid var(--line);
 }
 .skill-side .skill-result {
   min-height: 40px;
-  margin: 0 0 13px;
-  font-size: 13.5px;
-  line-height: 1.5;
-  color: var(--wb-ink);
+  margin: 0 0 12px;
+  font-size: 14px;
 }
 .skill-side .skill-said {
   margin: 0;
-  color: #8cdeb1;
-  font-size: 13.5px;
+  color: var(--studio-success);
+  font-size: 14px;
 }
 .skill-side .skill-said:not(:empty),
 .skill-side .skill-end .error {
   margin: 0 0 10px;
 }
 .skill-side .error {
-  font-size: 13.5px;
-  color: var(--studio-error);
+  font-size: 14px;
 }
 .skill-buttons {
   display: flex;
-  gap: 9px;
-}
-.skill-buttons.stacked {
   flex-wrap: wrap;
+  gap: 12px;
 }
-.wb-files .skill-buttons button {
-  min-height: 38px;
-  padding-inline: 15px;
-  font-size: 14px;
+.workbench .skill-buttons .skill-go {
+  flex: 1;
+}
+/* "add to Client work": the first letter follows the interface, the name does not. */
+.workbench .skill-end button {
+  text-transform: none;
+}
+.skill-end button > span {
+  display: block;
+}
+.skill-end button > span::first-letter {
+  text-transform: lowercase;
 }
 .skill-buttons.stacked .skill-go {
   flex-basis: 100%;
 }
-.wb-files .skill-buttons .text-button {
-  border-color: transparent;
-  color: var(--wb-muted);
-}
-.wb-files .skill-buttons .skill-go {
-  flex: 1;
-  font-weight: 600;
-  color: #101111;
-  background: #f3f3ef;
-  border-color: #f3f3ef;
-}
-.wb-files .skill-buttons .skill-go:hover:enabled {
-  background: #d6d6d6;
+.workbench .skill-buttons .text-button {
+  min-height: 44px;
+  padding: 0 6px;
+  font-size: 15px;
+  font-weight: 400;
 }
 .skill-added h2 {
   display: flex;
@@ -226,20 +291,17 @@
 }
 .skill-added h2 svg {
   flex: none;
-  margin-top: 3px;
-  color: #8cdeb1;
+  margin-top: 6px;
+  color: var(--studio-success);
 }
 
 /* A file as it is */
 .skill-plain {
   padding: 10px 0;
-  border: 1px solid var(--wb-line);
+  border: 1px solid var(--studio-control-border);
   border-radius: 5px;
-  background: var(--wb-field);
-  font:
-    12px/1.65 'Geist Mono Variable',
-    ui-monospace,
-    monospace;
+  background: var(--studio-control);
+  font: 12px/1.65 var(--mono);
 }
 .skill-lines {
   content-visibility: auto;
@@ -256,7 +318,7 @@
 .skill-line > span {
   padding-right: 12px;
   text-align: right;
-  color: #8f9088;
+  color: var(--dim);
   user-select: none;
 }
 .skill-line code {
@@ -266,15 +328,15 @@
   tab-size: 4;
 }
 .skill-line.marked {
-  background: #2a2111;
-  box-shadow: inset 2px 0 var(--studio-warning);
+  background: var(--studio-selected);
+  box-shadow: inset 4px 0 var(--ink);
 }
 .skill-line mark {
   margin: 0 1px;
   padding: 0 3px;
   border-radius: 3px;
-  color: #201703;
-  background: var(--studio-warning);
+  color: var(--studio-on-primary);
+  background: var(--ink);
 }
 
 /* Choosing the file */
@@ -285,42 +347,41 @@
 }
 .skill-upload h2 {
   margin: 0;
-  font-size: 30px;
-  font-weight: 620;
-  letter-spacing: -0.04em;
-}
-.skill-upload h2:focus {
-  outline: 0;
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.05em;
 }
 .skill-upload p {
+  margin: 12px 0 0;
   font-size: 15px;
-  line-height: 1.6;
-  color: var(--dim);
+  line-height: 1.5;
 }
-.skill-upload p.error {
-  color: var(--studio-error);
+.skill-upload p.skill-quiet {
+  font-size: 14px;
+  color: var(--dim);
 }
 .skill-drop {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  margin: 26px 0 18px;
-  padding: 54px 20px;
-  border: 1.5px dashed #5b5e57;
+  gap: 16px;
+  margin: 24px 0 18px;
+  padding: 50px 20px;
+  border: 1.5px dashed var(--studio-control-border);
   border-radius: 10px;
+  background: var(--studio-subtle);
   text-align: center;
   cursor: pointer;
 }
 .skill-drop:hover,
 .skill-drop.over {
-  border-color: #f3f3ef;
-  background: rgb(255 255 255 / 3%);
+  border-color: var(--ink);
 }
 .skill-drop:focus-within {
-  outline: 2px solid var(--studio-focus);
-  outline-offset: 3px;
+  outline: 3px solid var(--studio-focus);
+  outline-offset: 2px;
 }
 .skill-drop input {
   position: absolute;
@@ -329,58 +390,48 @@
   opacity: 0;
 }
 .skill-drop b {
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 500;
 }
 .skill-pick {
-  padding: 9px 16px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #101111;
-  background: #f3f3ef;
+  display: inline-flex;
+  align-items: center;
+  text-transform: lowercase;
 }
 .workbench-head .scope-title {
   display: flex;
+  flex: 1;
   gap: 0.45rem;
   align-items: center;
-  font-size: 0.94rem;
-  font-weight: 520;
+  font-size: 15px;
+  font-weight: 400;
 }
 
 /* Where an added skill came from, on its own page */
 .skill-origin {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 4px 16px;
   align-items: center;
-  margin: 0 0 24px;
-  padding: 12px 14px;
-  border: 1px solid var(--wb-line);
-  border-radius: 6px;
-  font-size: 13.5px;
+  margin: 0 0 16px;
+  padding: 9px 13px;
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  font-size: 14px;
 }
 .skill-origin > span {
-  flex: 1 1 220px;
+  flex: 1 1 100%;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .skill-origin small {
   display: block;
   margin-top: 1px;
-  font-size: 12.5px;
-  color: var(--wb-muted);
+  font-size: 13px;
+  color: var(--dim);
 }
 .skill-origin a {
-  color: var(--wb-accent);
-}
-.wb-files .skill-origin button {
-  font-size: 12.5px;
-}
-.wb-leaf small.skill-host {
-  display: block;
-  font-size: 11px;
-  line-height: 1.3;
+  color: inherit;
 }
 .remove-places {
   margin: 0 0 1rem;
@@ -388,64 +439,35 @@
   border: 0;
 }
 
-@media (max-width: 1100px) {
-  .skill-page {
-    grid-template-columns: minmax(0, 1fr) clamp(330px, 38vw, 400px);
-  }
-  .skill-page .wb-sidebar {
-    grid-column: 1 / -1;
-    position: static;
-    max-height: 190px;
-    padding: 14px 18px;
-    border-right: 0;
-    border-bottom: 1px solid var(--wb-line);
-  }
-  .skill-page .wb-sidehead {
-    padding-bottom: 4px;
-  }
-  .skill-page .wb-groups {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 6px;
-  }
-  .skill-page .wb-groups .wb-leaf {
-    width: auto;
-  }
-}
 @media (max-width: 760px) {
   .skill-page {
     display: block;
   }
-  .skill-page .wb-sidebar {
-    display: block;
+  .skill-page .pads {
     max-height: none;
   }
-  .wb-files .skill-jump {
+  .workbench .skill-page .skill-jump {
     display: inline-flex;
-    padding: 4px 10px;
-    border: 1px solid var(--wb-line);
-    font-size: 13px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 14px;
+    font-weight: 400;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .skill-page > .wb-screen {
+    margin: 14px 0 22px;
   }
   .skill-side {
-    position: static;
-    max-height: none;
-    padding: 22px 18px 0;
-    border-left: 0;
-    border-top: 1px solid var(--wb-line);
+    overflow: visible;
   }
-  .skill-end {
-    margin-inline: -18px;
-    padding-inline: 18px;
-  }
-  .skill-option,
-  .skill-places .skill-option {
+  .skill-option {
     min-height: 44px;
     padding: 11px 0;
   }
-  .skill-page .wb-groups .wb-leaf,
-  .wb-files .skill-buttons button,
-  .wb-files .skill-origin button,
-  .wb-files .skill-jump {
+  .workbench :is(.skill-settings, .skill-origin button, .skill-cautions li button) {
     min-height: 44px;
   }
 }

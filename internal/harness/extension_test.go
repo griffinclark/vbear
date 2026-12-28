@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestNormalizeRemote(t *testing.T) {
@@ -295,7 +296,7 @@ func TestAgentHookIncludesProjectRulesAndTools(t *testing.T) {
 	repo, _ := extensionCheckout(t, l)
 	var out bytes.Buffer
 	in := strings.NewReader(`{"hook_event_name":"SessionStart","cwd":"` + repo + `"}` + "\n")
-	if err := l.ServeAgentHook(in, &out); err != nil {
+	if err := l.ServeAgentHook(in, &out, 0); err != nil {
 		t.Fatal(err)
 	}
 	var reply map[string]map[string]string
@@ -310,6 +311,31 @@ func TestAgentHookIncludesProjectRulesAndTools(t *testing.T) {
 	}
 	if strings.Contains(ctx, "# Project rules 1") {
 		t.Fatal("hook context inlines project rules; it should point to read_document")
+	}
+}
+
+func TestSplitContextKeepsEveryByteUntilTheLastPart(t *testing.T) {
+	for name, text := range map[string]string{
+		"short":      "Rules.",
+		"one part":   strings.Repeat("x", hookPartSize),
+		"paragraphs": strings.Repeat(strings.Repeat("word ", 90)+"\n\n", 60),
+		"lines":      strings.Repeat(strings.Repeat("word ", 20)+"\n", 200),
+		"no breaks":  "x" + strings.Repeat("é", 15000),
+	} {
+		parts := splitContext(text)
+		if strings.Join(parts, "") != text {
+			t.Errorf("%s: the parts do not join back into the text", name)
+		}
+		for i, p := range parts {
+			if len(parts) > 1 && len(p) > hookPartSize-hookHeaderSize || !utf8.ValidString(p) {
+				t.Errorf("%s: part %d has %d bytes, valid %v", name, i+1, len(p), utf8.ValidString(p))
+			}
+		}
+	}
+	parts := splitContext(strings.Repeat("é", 60000))
+	last := parts[len(parts)-1]
+	if len(parts) != hookParts || !strings.HasSuffix(last, hookCutNote) || len(last) > hookPartSize-hookHeaderSize || !utf8.ValidString(last) {
+		t.Fatalf("%d parts, the last of %d bytes ends %q", len(parts), len(last), last[max(0, len(last)-80):])
 	}
 }
 
@@ -465,7 +491,7 @@ func TestAgentHookAcceptsMultilinePayload(t *testing.T) {
 	repo, _ := extensionCheckout(t, l)
 	var out bytes.Buffer
 	in := strings.NewReader("{\n  \"hook_event_name\": \"SessionStart\",\n  \"cwd\": \"" + repo + "\"\n}")
-	if err := l.ServeAgentHook(in, &out); err != nil {
+	if err := l.ServeAgentHook(in, &out, 0); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "Repository extension: github.com/owner/repo") {

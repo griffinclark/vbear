@@ -1,8 +1,6 @@
 .notebook-prose { position: relative; }
-.reader .notebook-prose { padding-top: clamp(26px, 4.5vh, 48px); }
-.reader .notebook-prose > .doc-title, .reader .notebook-prose > .notebook-title-block { margin: 0 0 1.15rem; }
 .notebook-title-block .notebook-input.heading-input { font-size: clamp(1.95rem, 3vw, 2.8rem); font-weight: 620; letter-spacing: -.055em; }
-.notebook-block { position: relative; }
+.notebook-block { position: relative; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
 .notebook-block-content { cursor: text; }
 .notebook-block-content > :first-child { margin-block-start: 0; }
 .notebook-block-content > :last-child { margin-block-end: 0; }
@@ -37,6 +35,6 @@
 .notebook-source .cm-gutters { background: var(--paper); color: var(--dim); border-color: var(--line); }
 .notebook-plain-source { width: 100%; min-height: 18rem; padding: .9rem; font: .86rem/1.65 var(--mono); resize: vertical; }
 @media (hover: none), (max-width: 700px) {
-  .notebook-block { padding-inline-end: 2.2rem; }
-  .notebook-block .block-pencil { inset-inline-end: 0; opacity: 1; min-height: 32px; width: 32px; }
+  .notebook-block { padding-inline-end: 46px; }
+  .notebook-block .block-pencil { inset-inline-end: 0; top: -8px; opacity: 1; min-height: 44px; width: 44px; }
 }

@@ -23,7 +23,7 @@ function example(extra) {
 it('reviews changed files against the published text and accepts a freeform version', async () => {
   const props = example();
   render(<NotebookReview {...props} />);
-  expect(screen.getByRole('dialog', { name: 'Review changes' })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Review changes' })).toBeVisible();
   expect(screen.getByText(/Your primary stays on 2.1/)).toBeVisible();
   expect(screen.getByText('skills/build/SKILL.md')).toBeVisible();
   expect(screen.queryByText('tool.js')).toBeNull();
@@ -98,4 +98,22 @@ it('locates a one-line change beyond a large unchanged prefix and shows a change
   expect(screen.getByText('last␍')).toBeVisible();
   expect(screen.getByText('last')).toBeVisible();
   expect(screen.queryByText('unchanged instruction')).toBeNull();
+});
+
+it('leaves with Escape from anywhere, one step at a time, and never while publishing', async () => {
+  let finish;
+  const props = example({ onPublish: vi.fn(() => new Promise((resolve) => { finish = resolve; })) });
+  render(<NotebookReview {...props} />);
+  const escape = () => fireEvent.keyDown(document.body, { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: 'Discard draft…' }));
+  escape();
+  expect(screen.getByRole('heading', { name: 'Review changes' })).toBeVisible();
+  expect(props.onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Publish new release' }));
+  escape();
+  expect(props.onClose).not.toHaveBeenCalled();
+  finish();
+  await screen.findByRole('button', { name: 'Publish new release' });
+  escape();
+  expect(props.onClose).toHaveBeenCalledTimes(1);
 });

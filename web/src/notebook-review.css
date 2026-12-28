@@ -1,5 +1,13 @@
-dialog:has(.notebook-review) { width: min(680px, calc(100% - 2rem)); }
-.notebook-review .review-impact { margin: 0 0 1.2rem; }
+dialog:has(.review-patch, .review-large-diff) { width: min(680px, calc(100% - 2rem)); }
+.wb-review h2 { margin: 0; font-size: 30px; font-weight: 500; line-height: 1.1; letter-spacing: -.05em; }
+.wb-review p { line-height: 1.5; }
+/* The form is transparent to the screen's rows: bar, page, publish, foot. */
+.notebook-review { display: contents; }
+.wb-review { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.notebook-review .review-impact { margin: 0 0 1rem; }
+.review-publish { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px 20px; margin: 0 28px; padding-top: 14px; border-top: 1.5px solid var(--ink); font-size: 14px; }
+.review-publish p { margin: 0; font-size: 13px; }
+.review-publish > .wb-error { grid-column: 1 / -1; font-size: 14px; }
 .review-impact strong { color: var(--ink); font-weight: 580; }
 .review-files { border-block: 1px solid var(--line); }
 .review-file + .review-file { border-top: 1px solid var(--line); }
@@ -9,24 +17,26 @@ dialog:has(.notebook-review) { width: min(680px, calc(100% - 2rem)); }
 .review-file-body { padding-bottom: .8rem; }
 .review-file-body p { margin: 0 0 .5rem; }
 .review-patch, .review-large-diff { max-height: 40dvh; overflow: auto; border: 1px solid var(--line); border-radius: 5px; }
-.review-lines, .review-large-diff > small { display: block; background: var(--paper); color: var(--dim); padding: .35rem .6rem; font-size: .76rem; }
+.review-lines, .review-large-diff > small { display: block; background: var(--studio-selected); color: var(--dim); padding: .35rem .6rem; font-size: 13px; }
 .review-line { display: grid; grid-template-columns: 1.65rem minmax(0, 1fr); padding: .15rem .55rem .15rem 0; font-size: .83rem; }
 .review-line code, .review-excerpt pre { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .review-marker { text-align: center; font-family: var(--mono); user-select: none; }
-.review-line.added { background: var(--studio-success-bg); color: var(--studio-success); }
-.review-line.removed { background: var(--studio-error-bg); color: var(--studio-error); }
+.review-line.added { background: var(--sheet); color: var(--ink); font-weight: 550; }
+.review-line.removed code { color: var(--dim); text-decoration: line-through; }
 .review-excerpt { padding: .5rem .65rem; }
 .review-excerpt summary { cursor: pointer; font-size: .85rem; }
 .review-excerpt pre { max-height: 32dvh; overflow: auto; margin: .6rem 0 0; font-size: .81rem; }
 .review-resolution { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .65rem; }
-.notebook-review .review-version { margin: 1rem 0; }
-.review-version input { width: min(100%, 15rem); font-family: var(--mono); }
+.review-version { display: grid; align-content: start; gap: 4px; font-size: 13px; }
+.review-version > span { text-transform: lowercase; }
+.review-version input { width: 100%; min-height: 44px; padding: 0 10px; font: 500 18px/1 var(--mono); }
 .notebook-review .review-stale { margin-top: .8rem; }
 .review-stale p { margin: 0 0 .45rem; }
-.review-discard { margin-right: auto; }
-@media (max-width: 500px) {
-  dialog:has(.notebook-review) { width: calc(100% - 1rem); --inset: 15px; }
-  .notebook-review .form-actions { gap: .45rem; }
-  .notebook-review .review-discard { flex-basis: 100%; justify-content: flex-start; }
-  .review-version input { width: 100%; }
+.workbench .review-discard { min-height: 44px; margin-right: auto; padding: 0; border: 0; background: none; font-size: 14px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 1180px) {
+  .workbench .review-discard { order: 5; flex-basis: 100%; justify-content: flex-start; }
+}
+@media (max-width: 760px) {
+  .wb-review > .wb-bar { padding-top: 16px; }
+  .review-publish { grid-template-columns: minmax(0, 1fr); margin-inline: 20px; }
 }

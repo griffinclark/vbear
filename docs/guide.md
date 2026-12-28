@@ -15,7 +15,7 @@ A **harness** is a set of text files. `AGENTS.md` holds the rules for every task
 
 Each saved version is a **release**. Releases never change, so every edit makes a new one. The release your agents use is your **primary**.
 
-`vbear harness context .` prints what an agent receives in the current project.
+`vbear harness context .` prints what an agent receives in the current project. That can be up to about 38,000 characters. If your rules are longer, the text ends by telling the agent to read the rest, so keep `AGENTS.md` short and put details in skills.
 
 An open chat keeps the rules it started with. Open a new chat after a change.
 
@@ -72,7 +72,7 @@ People can publish a skill as a `.zip` file. vbear doesn't go online, so you or 
 
 **With your agent:** paste the address of the skill's page into Claude Code or Codex and ask it to add the skill to your vbear harness. It downloads the file and opens it in the editor.
 
-**By hand:** download the file, run `vbear harness ui`, open the menu at the top right and choose **Add a skill**.
+**By hand:** download the file, run `vbear harness ui`, open **options** at the top right and choose **Add a skill**.
 
 Either way, you read the skill and choose where it goes before anything is saved: in every project, or only where some subharnesses are on. A skill is a set of instructions, and your agents follow it with your permissions, so read it as you would read a script.
 
