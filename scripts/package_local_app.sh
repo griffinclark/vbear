@@ -23,7 +23,8 @@ bundle="$stage/vbear.app"
 mkdir -p "$bundle/Contents/MacOS"
 cp "$binary" "$bundle/Contents/MacOS/vbear"
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-xcrun swiftc -O -framework AppKit "$script_dir/../packaging/macos/LibraryApp.swift" -o "$bundle/Contents/MacOS/library"
+# Without a target, an older Xcode can ask for a newer macOS than this one.
+xcrun swiftc -O -target "$(uname -m)-apple-macosx12.0" -framework AppKit "$script_dir/../packaging/macos/LibraryApp.swift" -o "$bundle/Contents/MacOS/library"
 mkdir -p "$bundle/Contents/Resources" "$stage/AppIcon.iconset"
 for size in 16 32 128 256 512; do
   for scale in 1 2; do
