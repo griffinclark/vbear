@@ -247,7 +247,16 @@ class Release:
     # Waiting for GitHub
 
     def watch(self, repository, run_id):
-        self.run("gh", "run", "watch", run_id, "--repo", repository, "--exit-status", "--interval", "15")
+        def finished():
+            try:
+                self.run("gh", "run", "watch", run_id, "--repo", repository, "--exit-status", "--interval", "15")
+            except Stop as error:
+                # GitHub can name a new run a few seconds before it can look it up.
+                if "failed to get run: HTTP 404" in str(error):
+                    return False
+                raise
+            return True
+        self.until(f"GitHub to find run {run_id} in {repository}", 2, finished)
 
     def dispatch(self, repository, workflow, **inputs):
         fields = [part for key, value in inputs.items() for part in ("-f", f"{key}={value}")]

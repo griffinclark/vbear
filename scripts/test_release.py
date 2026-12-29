@@ -196,6 +196,35 @@ class GitHub(unittest.TestCase):
         quietly(rel.publish_release)
         self.assertTrue(self.called(calls, "gh", "run", "rerun", "7"))
 
+    def follow(self, *errors):
+        """Watch run 11 while gh gives these errors, one per try. Return why it stopped, the tries and the waits."""
+        rel, calls = self.release()
+        errors, waits, real = list(errors), [], rel.run
+
+        def run(*args, **options):
+            real(*args, **options)
+            if errors:
+                release.fail(f"gh run watch 11 failed:\n{errors.pop(0)}")
+
+        rel.run, rel.wait = run, waits.append
+        return quietly(lambda: rel.watch(release.TAP, "11")), len(self.called(calls, "gh", "run", "watch", "11")), len(waits)
+
+    def test_waits_for_a_new_run_that_github_cannot_find_yet(self):
+        missing = ("failed to get run: HTTP 404: Not Found "
+                   "(https://api.github.com/repos/griffinclark/homebrew-tap/actions/runs/11?exclude_pull_requests=true)")
+        self.assertEqual(self.follow(missing, missing), (None, 3, 2))
+        error, tries, _ = self.follow(*[missing] * 100)
+        self.assertIn("run 11 in griffinclark/homebrew-tap", error)
+        self.assertLess(tries, 10)
+
+    def test_a_run_that_fails_stops_at_once(self):
+        for problem in ("X main publish \u00b7 11\nHTTP 404: Not Found\nProcess completed with exit code 1.",
+                        "failed to get run: HTTP 401: Bad credentials"):
+            with self.subTest(problem):
+                error, tries, waits = self.follow(problem)
+                self.assertIn(problem, error)
+                self.assertEqual((tries, waits), (1, 0))
+
     def test_publishes_the_exact_tested_formula(self):
         rel, calls = self.release()
         self.assertIsNone(quietly(rel.publish_homebrew))
